@@ -1,75 +1,87 @@
 # パッケージが必要とするものと、Void が担う範囲の境界
 
-このリポジトリの主役は**配布パッケージ**（Deploy to Cloudflare ボタン1つで、clone も設定ファイルの手編集もなしに立つもの）であり、Void はその中で使う道具の一つ。
-ここには、パッケージとして何が要るかを先に置いたうえで、どこまでを Void に任せ、どこからをパッケージ自身の構成要素として持ったかを記録する。
-上流（Void / Cloudflare）への提案と記事の材料を兼ねる。観測はすべて 2026-12-05、void 1.13.1、@cloudflare/vite-plugin 2.0.0-rc.7、wrangler 4.171.0 時点。
+このリポジトリの主役は**配布パッケージ**であり、Void はその中で使う道具の一つ。
+パッケージとして何が要るかを先に置き、そのうえでどこまでを Void に任せ、どこからをパッケージ自身の構成要素として持ったかを記録する。
+上流（Void / Cloudflare）への提案と記事の材料を兼ねる。観測はすべて 2026-12-05 時点のもので、バージョンは void 1.13.1、@cloudflare/vite-plugin 2.0.0-rc.7、wrangler 4.171.0。
 
 ## 全体の形
 
-```
-/（配布単位：Deploy ボタンが読むのはここ）
-├── wrangler.jsonc          デプロイ設定の正。ボタンが D1 を用意して ID を書き戻す先
-├── package.json            build / deploy スクリプト、ボタン画面向けのバインディング説明
-├── .node-version           ビルド環境の Node（Void の CLI が 24.22+ を要求）
-├── scripts/check-wrangler.mjs   Void のビルド結果と wrangler.jsonc の照合
-└── app/（Void が担う範囲：Vite のルート）
-    ├── void.config.ts / vite.config.ts
-    ├── pages/ src/         アプリ本体
-    └── db/schema.ts → db/migrations/*.sql   スキーマから Void が SQL を生成
-```
+Void も Deploy to Cloudflare も、やっていることは同じで、組み立てた構成を Cloudflare へデプロイしている。違うのは**運転手**と**設定の置き場所**だけ。
 
-流れ（ボタン経由）: リソース用意（ボタン）→ `npm install` → `npm run build`（Void でビルド → 照合）→ `npm run deploy`（`wrangler deploy` → `wrangler d1 migrations apply DB --remote`）。
+| 経路 | 運転手 | 設定の置き場所 | 位置づけ |
+|---|---|---|---|
+| セットアップウィザード | ウィザードが利用者の PC 上で `void deploy` を自動実行 | ワークスペースの `app/void.config.ts` と `void.lock.json` | **本命**（GUI のみで完結。将来 .exe / .dmg の中身） |
+| Deploy to Cloudflare ボタン | Workers Builds 上の wrangler（`npm run deploy`） | リポジトリ直下の `wrangler.jsonc` | 開けておく副経路 |
+| repo + CLI | 開発者本人 | どちらでも | 外れ値（案内・サポートの対象外） |
+
+```
+/（パッケージ）
+├── app/                    アプリのテンプレート（Void のルート）
+│   ├── src/modules/<id>/   背骨（core）と着脱パーツ（capacity …）。manifest / schema / index
+│   ├── src/presets.ts      やりたいこと → 有効にするモジュールの組
+│   └── （生成物）src/composition.generated.ts, db/schema.ts, void.config.ts, db/migrations/
+├── tools/compose.mjs       構成プログラム：プリセットと入力からコード構成を組み立てる
+├── wizard/                 セットアップウィザード（ローカル GUI）
+├── wrangler.jsonc          ボタン経路のデプロイ設定（既定構成）
+├── scripts/check-wrangler.mjs   ボタン経路用：Void のビルド結果と wrangler.jsonc の照合
+└── instances/<名前>/       ウィザードが作るワークスペース（1デプロイ = 1店舗）
+```
 
 ## 境界ごとの記録
 
-### 1. デプロイ設定の保持
+### 1. 設定 = コード構成の組み立て
 
 | | |
 |---|---|
-| **パッケージが必要とするもの** | 第三者（Deploy ボタン）が読み、用意したリソースの ID を書き戻せる設定が、リポジトリにコミットされていること |
-| **Void が担う範囲** | import からバインディングを推論し、ビルド時に設定（`app/dist/ssr/wrangler.json`）を生成する。ID は `void.lock.json` に記録し、生成した設定は Git に入れない前提 |
-| **境界の置き方** | デプロイ設定の正はパッケージの `wrangler.jsonc`。Void の生成物はデプロイに使わず、ビルドの最後に `scripts/check-wrangler.mjs` で突き合わせる（Void が新しいバインディングを推論したのに `wrangler.jsonc` に宣言が無ければビルドを止める） |
-| **観測** | `void.config.ts` があるプロジェクトでは、ルートに `wrangler.jsonc` があるだけで Void がビルドを拒否する（`config: Run void migrate to move the root Wrangler config into void.config.ts.`）。`void.config.ts` が無ければルートの `wrangler.jsonc` をそのまま使う分岐もある（`cloudflare-config-*.mjs` の `materializeCloudflareConfig`） |
-| **上流への提案** | 「コミットされた wrangler 設定を正とし、推論結果はそれとの照合に使う」モードがあると、テンプレート配布の形に直接乗る。少なくとも生成設定と既存設定の差分を出す `void` のサブコマンドがあれば、照合スクリプトはパッケージ側に要らなくなる |
+| **パッケージが必要とするもの** | 「やりたいこと」の選択から、必要な機能（モジュール）とその DB を含んだアプリを組み上げること。機能を足すときに背骨を触らないこと |
+| **Void が担う範囲** | 組み上がったコードのビルド、import からのリソース推論、スキーマ（drizzle）からのマイグレーション生成、デプロイ |
+| **境界の置き方** | 組み立てはパッケージの `tools/compose.mjs`。有効なモジュールの一覧（`composition.generated.ts`）、schema の再エクスポート（`db/schema.ts`）、ワーカー名（`void.config.ts`）を書き、マイグレーションの生成は `void db generate` に任せる。初期データ（ウィザードの入力）はモジュールの seed から SQL を作り、生成されたマイグレーションに追記する |
+| **観測** | 初回の組み立てでは、有効なモジュールのテーブルだけを持つ初期マイグレーションができる。デプロイ済みのワークスペース（`void.lock.json` あり）を組み直すと、新しく有効にしたモジュールのテーブルと初期データだけの差分マイグレーションが足される（simple → event で確認） |
+| **観測（落とし穴）** | Void（drizzle）のマイグレーション名は秒単位の UTC 時刻＋ランダムな語。同じ秒に2つ作ると、語の辞書順で適用順が逆転しうる。構成プログラムが次の秒まで待つことで避けている |
+| **上流への提案** | (1) `void db generate --custom` 相当（データ投入用の空マイグレーション）。今は生成された SQL に追記している。(2) マイグレーション名の時刻部分を、同じ秒でも単調に増えるようにする |
 
-### 2. Vite のルートと配布単位のルートを分ける
-
-| | |
-|---|---|
-| **パッケージが必要とするもの** | リポジトリ直下に `wrangler.jsonc` があること（ボタンが読む位置） |
-| **Void / ツールチェーンの範囲** | Cloudflare Vite プラグイン 2.0 は、Vite のルートに `wrangler.json` / `wrangler.jsonc` / `wrangler.toml` があると `cloudflare.config.ts` へ移行せよとビルドを止める（Void ではなくプラグインの判定） |
-| **境界の置き方** | Vite / Void のルートを `app/` に下ろし、リポジトリ直下は配布単位だけを持つ。`node_modules` と `package.json` は直下に一つ |
-| **観測** | `vite build app`（直下から root 指定）だと、Void が Build Output（`.cloudflare/output/v1`）を作業ディレクトリ基準で探して失敗する。`cd app && vite build` なら通る。`npm run dev` / `build` / `db:generate` はすべて `cd app` してから実行する |
-| **上流への提案** | (Void) Build Output の場所を Vite の root 基準で解決する（作業ディレクトリに依存しない）。(Cloudflare) Deploy ボタンが `cloudflare.config.ts` を読むのか、wrangler 設定のままなのかの明記。プラグインが wrangler 設定を拒否する方向とボタンが wrangler 設定を読む前提が、今は同じリポジトリで両立しない |
-
-### 3. マイグレーション
+### 2. デプロイの運転手と、ログインに対話端末が要ること
 
 | | |
 |---|---|
-| **パッケージが必要とするもの** | デプロイした主体（ボタン経由なら Workers Builds 上の wrangler）がそのままマイグレーションを流せること。一つの DB の適用履歴は一つの場所にだけあること。初期データ（既定キャンペーン）もマイグレーションで入ること |
-| **Void が担う範囲** | スキーマ（`app/db/schema.ts`）から SQL を生成する（drizzle）。適用は `void deploy` がワーカー内の `/__void/migrate/*` を内部トークン付きで叩いて行い、履歴を `_void_migrations` 表に持つ。ローカル開発 DB には `void db migrate` |
-| **境界の置き方** | **SQL ファイル（`app/db/migrations/*.sql`）がパッケージのマイグレーションの正**。生成は Void に任せ、デプロイ先の DB への適用は常に wrangler（`wrangler.jsonc` の `migrations_dir`、履歴は `d1_migrations` 表）。Void の適用器はローカル開発用の使い捨て DB にだけ使う（DB が別なので、一つの DB に履歴が二つできることはない） |
-| **観測** | Void が生成する SQL の `--> statement-breakpoint` は SQL コメントなので wrangler でもそのまま流れる。ファイル名（`20261205041028_*.sql`）の順でも wrangler は正しく並べた。ワーカー内の `/__void/migrate/capabilities` は `void deploy` を使わない限り 401 で閉じている（ローカルで確認） |
-| **注意（運用）** | ボタンで立てたインスタンスに `void deploy` を使わない。リポジトリに `void.lock.json` が無いので、Void は既存の D1 を知らずに別のリソースを用意し、別の履歴で適用しようとするはず（推定。試していない） |
-| **上流への提案** | (1) `void db generate --custom` 相当（データ投入用の空マイグレーション）。今は生成 SQL に手で INSERT を追記している。(2) 適用器を差し替えられるか、wrangler の `d1_migrations` 形式で履歴を持つ選択肢 |
+| **パッケージが必要とするもの** | 利用者が CLI を打たずに、画面の操作だけでデプロイまで進むこと。認証はブラウザで行い、認証情報はパッケージ（ウィザード）を通らないこと |
+| **Void が担う範囲** | `void deploy --platform cloudflare` がサインイン（ブラウザ）・リソース用意・ビルド・マイグレーション適用・段階的切り替えまでを一手に行う。ID は `void.lock.json` に記録 |
+| **境界の置き方** | ウィザードが `void deploy` を子プロセスで起動し、出力を画面に中継する。ログイン用の URL と公開 URL は出力から拾ってボタンにする |
+| **観測** | Void の明示的なブラウザログインは「対話端末が必要」とされる（`reference/cli/auth.md`）。ウィザードは macOS / Linux では `script` コマンドで疑似端末を与えて起動している。Windows は未対応（ConPTY 等が要る） |
+| **上流への提案** | GUI から呼ぶ用途向けに、ログインを非対話で始めて URL を機械可読で返すモード（例：`void cloudflare login --json`）があると、疑似端末が要らなくなる |
 
-### 4. デプロイの流れ
-
-| | |
-|---|---|
-| **パッケージが必要とするもの** | ボタンの既定の流れ（build コマンド → deploy コマンド）だけで、リソース用意 → デプロイ → マイグレーション → フォーム表示まで進むこと。ブラウザでのサインインや CLI 操作を利用者に求めないこと |
-| **Void が担う範囲** | `void deploy` は自前でサインイン（ブラウザか `CLOUDFLARE_API_TOKEN`）し、リソース用意・ビルド・マイグレーション・段階的切り替えまでを一手に行う。ボタン（Workers Builds）の流れとは別の経路 |
-| **境界の置き方** | デプロイはパッケージの `npm run deploy`（`wrangler deploy && wrangler d1 migrations apply DB --remote`）。Void はビルドまで |
-| **失うもの** | `void deploy` の staged 切り替え（新版の確認後に切り替え）と、マイグレーション前の復元点の自動作成。必要になったらパッケージ側で wrangler の versions / D1 Time Travel を使って組む |
-
-### 5. ビルド環境の Node
+### 3. ボタン経路のデプロイ設定（Vite のルートと配布単位のルート）
 
 | | |
 |---|---|
-| **パッケージが必要とするもの** | ボタン経由のビルド環境で `npm install`（`postinstall: void prepare`）と `npm run build` が通ること |
-| **Void の範囲** | CLI が Node 24.22+ / 26.12+ を起動時に強制する |
-| **境界の置き方** | `.node-version` に `24.22` を置き、`engines` にも書く。Workers Builds がこれを読むかは**未確認**（アカウントが要る） |
+| **パッケージが必要とするもの** | ボタン経路では、リポジトリ直下に wrangler 設定があり、ボタンが D1 を用意して ID を書き戻せること |
+| **Void / ツールチェーンの範囲** | Void は推論から設定を生成し、Git に入れない前提。`void.config.ts` がある Void ルートに `wrangler.jsonc` があるとビルドを拒否する。Cloudflare Vite プラグイン 2.0 も、Vite のルートに `wrangler.*` があるとビルドを止める（`cloudflare.config.ts` への移行を求める） |
+| **境界の置き方** | Vite / Void のルートを `app/` に下ろし、直下の `wrangler.jsonc` はボタン経路の既定構成専用にする。Void のビルド結果が必要とするバインディングとの食い違いは `scripts/check-wrangler.mjs` が `npm run build` の最後で止める |
+| **観測** | `vite build app`（直下から root 指定）だと Void が Build Output を作業ディレクトリ基準で探して失敗する。`cd app && vite build` なら通る |
+| **上流への提案** | (Void) Build Output の場所を Vite の root 基準で解決する。(Cloudflare) Deploy ボタンが `cloudflare.config.ts` を読むのかの明記 |
+
+### 4. マイグレーションの適用履歴
+
+| | |
+|---|---|
+| **パッケージが必要とするもの** | 一つの DB の適用履歴は一つの場所にだけあること |
+| **境界の置き方** | 運転手ごとに適用器が一つ。ウィザード経路の DB は Void（`_void_migrations`、`void deploy` が内部エンドポイント経由で適用）。ボタン経路の DB は wrangler（`d1_migrations`）。SQL ファイルの中身は同じ |
+| **観測** | Void が生成する SQL の `--> statement-breakpoint` は SQL コメントなので wrangler でも流れる。ワーカー内の `/__void/migrate/*` は `void deploy` の内部トークンが無ければ 401 |
+| **注意（運用）** | 一つのインスタンスで運転手を混ぜない（ボタンで立てたものに `void deploy` を使わない、の逆も同じ） |
+
+### 5. インスタンスの状態が利用者の PC に置かれる
+
+| | |
+|---|---|
+| **パッケージが必要とするもの** | 「PC は消耗品」（DESIGN_NOTES の復旧の設計）。PC が壊れても、新しい PC から同じ店舗を更新できること |
+| **Void の範囲** | デプロイ先のリソース ID とマイグレーション履歴を `void.lock.json`（ワークスペース内）に記録する。他の PC から更新するには、この lock が要る |
+| **境界の置き方** | **未決**。ワークスペースの状態（`instance.json`、`void.lock.json`、`db/migrations/`）をどこに正として置くかを決める必要がある（BLOCKERS.md） |
+
+### 6. 小さな観測
+
+- ページのアクションで利用者に理由を見せるには、4xx の `text/plain` で返す必要がある（`c.text(reason, 409)`）。JSON で返すと「Action failed with 409 Conflict」という汎用文言になる。クライアントのソース（`void/dist/pages/client.mjs` の `readActionErrorMessage`）で確認。ドキュメントには記載が見当たらない
+- Void の CLI は Node 24.22+ / 26.12+ を起動時に強制する。ウィザードは同じ Node で CLI を起動するので、インストーラーに同梱する Node もこの範囲にする必要がある
 
 ### Void に任せたままのもの
 
-アプリのルーティング（Pages）、サーバー側の loader / action と検証、`void/db` による D1 アクセス、スキーマからの型と SQL 生成、ローカル開発サーバー、head の既定値（`app/void.config.ts`）。いずれもパッケージ側の要件とぶつからない。
+アプリのルーティング（Pages）、サーバー側の loader / action と検証、`void/db` による D1 アクセス、スキーマからの型と SQL 生成、ローカル開発サーバー、head の既定値、ウィザード経路のデプロイ全体（リソース用意・マイグレーション・切り替え）。

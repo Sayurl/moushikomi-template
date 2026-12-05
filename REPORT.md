@@ -1,86 +1,97 @@
-# 第1ブロック 完了報告（2026-12-05）
+# 進捗報告（2026-12-05、BRIEF2 の範囲）
 
-## 結論
+## いまの状態
 
-- **公開フォームから申込1件 → D1 に保存 → 管理画面に1行表示**を、ローカルで2通りに通した
-  - Void の開発サーバー（開発者が使う経路）
-  - 配布設定そのままの `wrangler dev`（Deploy ボタン経由で本番が動くのと同じ設定・同じマイグレーション適用器）
-- 配布パッケージとしての構成を整えた。リポジトリ直下の `wrangler.jsonc` がデプロイ設定の正で、Deploy ボタンの流れ（リソース用意 → `npm run build` → `npm run deploy` = デプロイ → マイグレーション適用）に乗る形にした
-- **本番での成立は未検証**。Cloudflare アカウントでの認証が要るので、そこで止めている。残っている点は [BLOCKERS.md](BLOCKERS.md)
-- 土台は Void 1.13.1（React Pages）。Void はアプリのビルド、スキーマからの SQL 生成、ローカル開発を担い、設定の保持・マイグレーション適用・デプロイの流れはパッケージ側の構成要素として持つ。境界は [CONTRIBUTION_NOTES.md](CONTRIBUTION_NOTES.md)
-
-## 構成
-
-| 場所 | 中身 |
+| BRIEF2 の範囲 | 状態 |
 |---|---|
-| `wrangler.jsonc` | デプロイ設定の正（コミット対象）。ワーカーは `app/dist/ssr/index.js`（Void のビルド出力、再バンドルなし）、静的ファイルは `app/dist/client`（`/assets/*` はワーカーを通さない）、D1 は binding `DB`・`migrations_dir: app/db/migrations`。`database_id` はボタンが書き戻す前提で置いていない |
-| `package.json` | `build`（Void でビルド → 照合）、`deploy`（`wrangler deploy && wrangler d1 migrations apply DB --remote`）、`preview`（配布設定でローカル起動）、`dev`、`db:generate`、`db:migrate:local`。`cloudflare.bindings.DB.description` はボタン画面向けの説明 |
-| `scripts/check-wrangler.mjs` | Void のビルド結果（`app/dist/ssr/wrangler.json`）が必要とするバインディング・互換性設定を、`wrangler.jsonc` が満たしているか照合し、ずれていればビルドを止める |
-| `.node-version` / `engines` | Node 24.22+（Void の CLI の要求） |
-| `app/void.config.ts` / `app/vite.config.ts` | Void + `@void/react`（1.13.1 に固定）。`lang="ja"`、viewport を既定 head に設定 |
-| `app/db/schema.ts` | `campaigns`（id / name / capacity / deadline / status open・closed / created_at）、`applications`（id / campaign_id / payload JSON / status received→confirmed→accepted / email / created_at） |
-| `app/db/migrations/*.sql` | マイグレーションの正。Void が生成し、既定キャンペーン（id=`default`）の INSERT を手で追記。デプロイ直後から設定作業なしで受付できる |
-| `app/src/form-definition.ts` | フォーム項目のコード定義（氏名・メールアドレス・申込内容）。zod の検証スキーマもここから組み立てる。email は列に、それ以外は payload に振り分け |
-| `app/pages/index.*` | 公開フォーム。項目定義を固定レンダラーで描く1カラム縦フロー。action で検証 → 保存 → `/thanks` へ。キャンペーンが open でなければ受付しない |
-| `app/pages/thanks.*` | 送信完了ページ |
-| `app/pages/admin/index.*` | 申込一覧（1申込=1行、新しい順）。`Cache-Control: private, no-store`、`noindex`。**認証なし**（第2ブロックで Access を前段に付ける前提） |
-| `app/pages/style.css` | CSS 変数でライト／ダーク。720px 以下では一覧の各行をカード状に縦積み |
+| 1. パッケージ構成の再編（背骨＋有効化できるパーツ） | **できた**。モジュールを有効にすると、そのテーブルと初期データを含むマイグレーションが組み上がる。デプロイ後の追加は差分だけになる |
+| 2. セットアップウィザードの最小形 | **できた**。やりたいこと → 入力 → 確認 → 準備（構成の組み立て）→ 公開（裏で `void deploy`）までが一本の画面。準備までは実際に通した |
+| 3. 実デプロイの検証 | **人の操作待ちで停止**。「公開する」の実行が環境の権限判定で拒否された。また Cloudflare へのログイン許可は本人の操作が要る。手順は [BLOCKERS.md](BLOCKERS.md) の1 |
+| 4. 第2ブロック（Turnstile、確認メール、CSV、定員での自動締切） | 定員での自動締切は、モジュール構成の実例（capacity）として先に入った。残り3つは、実デプロイが通ってから着手する |
 
-`app/` に Vite / Void のルートを分けた理由は、Cloudflare Vite プラグイン 2.0 が Vite のルートにある wrangler 設定を拒否するため（Deploy ボタンはリポジトリ直下の wrangler 設定を読む）。
+## 作ったもの
+
+### モジュール構成（`app/src/`）
+
+- `modules/core/`：背骨。campaigns と applications、受付と一覧
+- `modules/capacity/`：定員と締切
+  - 専用テーブル `campaign_limits` を持つ。定員到達か締切経過で受付を止め、定員に達したら campaigns.status を closed にする
+  - フォームと管理画面に「定員 30 名（残り 12 名）」「締切 …」を出す
+- 各モジュールの持ち物：`manifest.ts`（純データ。ウィザードに出す名前・入力項目・初期データの SQL）、`schema.ts`、`index.ts`（受付条件・受付後処理・表示）
+- `presets.ts`：シンプルな申込フォーム（core のみ）と、イベント・体験の申込（core + capacity）
+- `accept.ts`：受付条件をまとめて1文で実行する。条件は「キャンペーンが open」と各モジュールのガードの AND で、INSERT と同じ1文に入っている。定員の確認と登録の間に別の申込が割り込まない
+
+### 構成プログラム（`tools/compose.mjs`）
+
+- プリセットと入力から、次のものを書き出す
+  - 有効なモジュールの一覧（`src/composition.generated.ts`）
+  - `db/schema.ts`（有効なモジュールの schema の再エクスポート）
+  - `void.config.ts`（ワーカー名）
+  - マイグレーション（`void db generate`＋初期データの追記）
+- 初回デプロイまでは、入力の変更も含めて最初から組み直す。デプロイ済み（`void.lock.json` あり）なら差分だけを足す
+- リポジトリ自身の `app/` は既定構成（simple）で組んである。Deploy ボタン経路はこれを使う（`node tools/compose.mjs --in-place`）
+
+### セットアップウィザード（`wizard/`）
+
+- `npm run wizard` で `http://127.0.0.1:4310/` に開く。将来はインストーラーが起動する
+- 守り
+  - 127.0.0.1 でだけ待ち受ける
+  - Host ヘッダーを検査する（他名義のホストからは 403）
+  - API は起動ごとのトークンを要求する（トークン無しは 403）
+  - CSP あり
+  - Cloudflare の認証情報はウィザードを通らない
+- 公開では `void deploy` を疑似端末つきで起動する（Void のログインが対話端末を要求するため）。ログイン用 URL と公開 URL は出力から拾ってボタンにする
 
 ## 検証の方法と結果
 
-Node は 24.22.2（`nix shell nixpkgs#nodejs_24`）。
+すべて Node 24.22.2 で実行。
 
-### A. 配布設定での流れ（Deploy ボタンが辿るものの再現）
-
-1. まっさらな clone（作業用ディレクトリに `git clone`）で `npm ci` → `postinstall`（`void prepare`）が通る
-2. `npm run build` → Void のビルド成功、照合も「一致」
-3. `npx wrangler deploy --dry-run` → 14 モジュール、静的ファイル 13、バインディング `env.DB (moushikomi)` と `env.ASSETS`。`database_id` が無い状態でも dry-run は通る
-4. `npx wrangler d1 migrations apply DB --local` → 初期マイグレーション1件を適用、`d1_migrations` に記録、`campaigns` に既定キャンペーン
-5. `npx wrangler dev`（ルートの `wrangler.jsonc` で起動）
-   - `/`、`/admin`、`/thanks` が 200。`/assets/*.css` / `*.js` が正しい Content-Type で 200
-   - `/__void/migrate/capabilities` は 401（Void の内部マイグレーション経路は `void deploy` を使わない限り閉じている）
-   - Chrome でフォームに「検証 花子」「deploy-check@example.com」「wrangler dev（配布設定）経由のテスト申込です。」を入力して送信 → `/thanks` へ遷移
-   - `wrangler d1 execute DB --local` で1行保存を確認（`id=1, campaign_id=default, status=received`、payload に氏名と申込内容）
-   - `/admin` に同じ行が表示されることを目視確認。ウィンドウ幅 500px だったので、狭い画面のカード表示もここで確認できた
-6. 照合スクリプトの負テスト：`wrangler.jsonc` の D1 binding 名を `DATABASE` に変えると「Void が DB を使うが wrangler.jsonc に宣言が無い」で exit 1。戻すと一致
-
-### B. Void の開発サーバー
-
-- 初回（構成変更前）：`void db migrate` → `vite` 起動 → Chrome で送信 → `void db execute` で1行保存 → `/admin` に1行表示（PC 幅で目視）
-- 構成変更後：`app/` で `void db migrate` → `vite` 起動、`/` と `/admin` が 200、title に D1 の既定キャンペーン名が出ることを確認
-- `tsc --noEmit` はエラーなし
+1. **既定構成の組み直し**：`compose --in-place` で simple 構成のマイグレーションを再生成した。`tsc` はエラーなし、`npm run build` と wrangler.jsonc の照合も通過
+2. **モジュールの追加（差分）**
+   - ワークスペースを simple で組み、デプロイ済みの印（`void.lock.json`）を置いてから event で組み直した
+   - campaign_limits と初期データだけの2本目のマイグレーションができた
+   - `void db migrate` で2本とも順に適用でき、`campaign_limits.capacity = 5` を確認
+   - この確認の途中で、同じ秒に2本作ると適用順が逆転しうる問題を見つけ、直した（CONTRIBUTION_NOTES の1）
+3. **定員での自動締切**（event 構成・定員2、Void の開発サーバー＋ Chrome）
+   - フォームに「定員 2 名（残り 2 名）」「締切 2026/12/31 18:00」が出た。UTC 09:00 を JST で表示
+   - 1件目の送信で「残り 1 名」になった。2件目の送信でフォームが「現在この申込は受け付けていません」に変わった
+   - 次に、ローカル DB で status を手で open に戻し（件数は2のまま）、3件目を送った。原子的な受付条件で弾かれ、「定員に達したため、受付を締め切りました。」が表示された。件数は2のまま
+4. **ウィザード**（Chrome）
+   - イベント申込を選び、受付名「収穫体験（検証用）」・定員 30・締切 2026/12/26 18:00 を入力
+   - 確認画面を経て「準備する」→ ワークスペース `instances/moushikomi-ol3a90/` ができた
+   - 締切は UTC `2026-12-26 09:00:00` で保存された。そのワークスペースで `vite build` も通った
+5. **ウィザードの守り**：トークン無しの API は 403、他名義の Host も 403
 
 ### 確かめていないこと
 
-- 本番デプロイと Deploy ボタン自体の挙動（BLOCKERS.md の表）
-- ダークモードの見た目
-- 検証エラー（不正なメール等）のサーバー側メッセージ表示、締切状態（closed）での拒否。ブラウザ側の `required` / `type=email` が先に止めるため、サーバー側の経路は未通過
+- 実デプロイ（BLOCKERS.md の1）と、公開 URL での申込・一覧表示
+- ウィザードが CLI のプロンプト（アカウント選択など）に出会ったときの扱い。応答の中継は未実装
+- Windows でのウィザード（疑似端末の扱いが違う）
+- ダークモードの見た目、サーバー側の入力エラー表示
 
 ## 痛んだ場所
 
-パッケージと Void の境界に関わるもの（設定・マイグレーション・デプロイ・Vite ルート・Node）は [CONTRIBUTION_NOTES.md](CONTRIBUTION_NOTES.md) にまとめた。それ以外：
+パッケージと Void の境界は [CONTRIBUTION_NOTES.md](CONTRIBUTION_NOTES.md) にまとめた。今回の追加分は次の4つ。
 
-1. **既存ディレクトリで `void init` するとスターターが入らない**。`--framework react --starter sqlite` を渡しても、ファイルが1つでもあると「Existing project」扱いになり、React 依存・`@void/react` プラグイン・ページ一式が入らない。空ディレクトリで一度生成して、構成を写した（Void の挙動。フラグが無視される点は未完成寄り）
-2. npm 11 の install-scripts 承認待ちの警告が大量に出る（workerd、esbuild、better-sqlite3 など）。動作には影響しなかったが、非技術者には不安を与える出力（npm 側の仕組み）
-3. 自分の設計側：項目定義から zod スキーマを組み立てる箇所で `as unknown as` のキャストが要った。`form-definition.ts` をページから import しているため zod がクライアントバンドルに入っている（約 79KB、gzip 23KB）。定義と検証を分ける余地がある
+- 構成ごとのマイグレーション生成と、秒単位の名前による順序の逆転
+- ログインに対話端末が要ること
+- アクションの断り文言は text/plain でしか表示されないこと
+- インスタンスの状態（`void.lock.json`）が PC に置かれること
 
-## 次ブロックへの引き継ぎ
+## 判断が要ること
 
-- **最初にやること**：Cloudflare アカウントで Deploy ボタンを実際に押す検証（人の認証が要る）。確かめる点は BLOCKERS.md の表。リポジトリを公開してから README にボタンを置く
-- 開発時：`nix shell nixpkgs#nodejs_24 -c npm run dev`（Void の開発サーバー、DB は使い捨て、`cd app && npx void db migrate` で作る）。配布設定での確認は `npm run preview`
-- スキーマを変えたら `npm run db:generate` で SQL を生成してコミットする。デプロイ先への適用は `npm run deploy` が wrangler で行う。ボタンで立てたインスタンスに `void deploy` を使わない
-- Void が新しいリソース（KV、Queues など）を推論するコードを足したら、`wrangler.jsonc` に宣言を足す。足し忘れは `npm run build` が止める
-- 管理画面は現在**無認証**。公開前に Access を前段に置くこと。DESIGN_NOTES の「一覧ではマスク」も未実装
-- 受付番号は未導入（今は連番 id のみ）。申込日時は UTC 表示
-- 項目定義に `email` 型が1つある前提でコードを書いている（`splitForStorage`）
-- 第2ブロックの範囲（Turnstile、確認メール、CSV、定員での自動締切）は未着手
+- **インスタンスの状態の置き場所**（BLOCKERS.md の2）。PC を失ったときに同じ店舗を更新し続けられるよう、正をクラウド側に置く案を推す
 
-## コミット
+## 次にやること
 
-- `a2f373a` 着手資料（BRIEF / SPEC / DESIGN_NOTES）を追加
-- `8c961dc` Void アプリの土台・公開フォーム・D1 スキーマ・管理一覧を追加
-- `748775b` 第1ブロックの完了報告と、Deploy ボタンとの食い違いの記録を追加
-- `9083c00` 配布単位をリポジトリ直下に置き、Void アプリを app/ に移す
-- この報告・BLOCKERS.md・CONTRIBUTION_NOTES.md の更新
+1. 実デプロイを通す（人の操作の後）。`void.lock.json` が「デプロイ済み」の目印として使えるかも確かめる
+2. 第2ブロックの残り：確認メール、CSV エクスポート、Turnstile。いずれもモジュールとして足す
+3. ウィザードの改善：CLI のプロンプトの中継、再公開（更新）の流れ、エラー時の平易な説明
+
+## コミット（今回分）
+
+- `6bf71b5` 確定版ブリーフ（BRIEF2）と設計メモの最新化を追加
+- `33e03dd` モジュール構成（背骨＋着脱パーツ）と構成プログラムを追加
+- `453de75` セットアップウィザードの最小形を追加
+- `0a89ab8` 構成の組み直しで、新しいマイグレーションが既存のものより後に並ぶようにする
+- この報告・BLOCKERS・CONTRIBUTION_NOTES の更新

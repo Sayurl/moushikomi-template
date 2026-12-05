@@ -1,31 +1,43 @@
 # BLOCKERS
 
-## 1. Deploy to Cloudflare ボタンでの導入（構成は整えた／本番での成立は未検証）
+## 1. 実デプロイ：人の操作待ち（2026-12-05）
 
-### 経緯
+### 状態
 
-第1ブロックの初回報告では、これを「Void の設定・マイグレーションの持ち方がボタンと噛み合わない」という Void 起点の問題として書いた。この切り分けは軸が逆だった。
-主役は配布パッケージであり、デプロイ設定の保持・マイグレーション・デプロイの流れは**パッケージ自身が最初から持つべき構成要素**で、Void はその中でアプリのビルドと SQL 生成を担う道具の一つにすぎない（2026-12-05、オーナー判断）。
-したがって「Void に機能が無いから詰まる」ではなく、「パッケージが必要とするものと、Void が担う範囲の境界をどこに引くか」の問題として扱い直した。境界の詳細は [CONTRIBUTION_NOTES.md](CONTRIBUTION_NOTES.md)。
+- ウィザードは「準備」まで終わっている。ワークスペースは `instances/moushikomi-ol3a90/` で、構成はイベント申込（定員30、締切 2026/12/26 18:00）、公開アドレスの名前は `moushikomi-ol3a90`
+- 同じビルドがローカルで通ることは確認済み
+- 次の一手はウィザードの「公開する」。これを押すと裏で `void deploy --platform cloudflare` が走り、Cloudflare アカウントに Worker と D1 が作られる
+- エージェントがこのボタンを押そうとしたところ、実行環境の権限判定（auto mode）で拒否された。アカウントにリソースを作る操作のため、迂回せずここで止めている
 
-### 解消したこと（ローカルで確認済み）
+### 人に必要な操作
 
-- リポジトリ直下を配布単位にした：コミット済みの `wrangler.jsonc`（デプロイ設定の正）と、`npm run build` / `npm run deploy`
-- Void アプリは `app/` に置いた。Cloudflare Vite プラグイン 2.0 が Vite のルートにある wrangler 設定を拒否するため、Vite のルートと配布単位のルートを分けた
-- マイグレーションの正は `app/db/migrations/*.sql`。デプロイ先の DB への適用は wrangler だけ（`d1_migrations`）。Void の適用器はローカル開発の使い捨て DB にだけ使う
-- Void のビルド結果が必要とするバインディングと `wrangler.jsonc` の食い違いは、ビルドの最後で検出して止める
-- まっさらな clone から `npm ci` → `npm run build` → `wrangler deploy --dry-run` → `wrangler d1 migrations apply DB --local` → `wrangler dev` でフォーム送信 → D1 保存 → 管理画面表示まで通った（REPORT.md）
+1. ウィザードの画面（Chrome の `http://127.0.0.1:4310/`、4. 公開 の段階で開いたまま）で「公開する」を押す。またはエージェントにこの操作を許可する
+2. Void が開く Cloudflare のログイン画面で、内容を確認して「許可」を押す。Void の CLI に Cloudflare アカウントへのアクセス権を渡す操作なので、本人が行う
+3. アカウントが複数ある場合、どのアカウントに置くかの選択が CLI から求められる可能性がある。ウィザードはこの応答をまだ中継できない。出たら処理の記録に表示されるので、それを見て判断する
 
-### 残っていること（Cloudflare アカウントでの認証が要るため、ここで止めている）
+ウィザードのサーバーが止まっていたら、`nix shell nixpkgs#nodejs_24 -c npm run wizard` で起動し直す（開発中の手順。利用者向けにはインストーラーが起動する）。ワークスペースは残っているので、同じ名前で準備し直してから「公開する」を押せばよい。
 
-| 未検証の点 | なぜローカルで確かめられないか |
-|---|---|
-| ボタンが `database_id` の無い `d1_databases` から D1 を用意し、ID を `wrangler.jsonc` に書き戻すか | ボタンの資料にはそう読める記述があるが、ID 省略時の挙動は明記されていない。実アカウントでボタンを押す必要がある |
-| ボタンが build / deploy の初期値として `npm run build` / `npm run deploy` を拾うか | Workers Builds の画面でしか見えない |
-| Workers Builds が `.node-version`（24.22）を読むか | 同上。読まなければ `postinstall`（`void prepare`）で止まる。その場合はビルド環境変数 `NODE_VERSION` で指定する案内が要る |
-| `wrangler deploy` と `migrations apply --remote` の間の短い時間、テーブルが無い状態でフォームが開かれる | 初回だけの窓。実害の大きさは本番で見る |
-| ボタンを置く README のリンク先 | 公開リポジトリの URL がまだ無い（リモート未設定） |
+### 公開後に確かめること
 
-### 判断が要ること
+- 公開 URL で申込が1件通る → `/admin` に表示される
+- `void deploy` 後に `instances/moushikomi-ol3a90/app/void.lock.json` ができているか（構成プログラムは、これを「デプロイ済み」の目印にしている）
 
-なし（進め方はオーナー判断で確定済み）。次は Cloudflare アカウントでボタンを実際に押す検証で、これは人の認証が要る。
+## 2. インスタンスの状態の置き場所（未決・設計）
+
+ワークスペースの状態（`instance.json`、`void.lock.json`、`db/migrations/`）がいまは利用者の PC にしか無い。DESIGN_NOTES の「PC は消耗品。正はクラウドとアカウント側」と衝突する。PC を失うと、同じ店舗を別の PC から更新する手段が無い。
+
+- 切り分け：前提との衝突。Void の未成熟ではなく、パッケージの設計として持つべきもの
+- 案：
+  1. 状態をデプロイ先自身に持たせる（D1 の設定テーブルか R2 に `instance.json`・lock・マイグレーション一式を置き、ウィザードが Cloudflare にログインしたら取り戻す）
+  2. 利用者の Cloudflare アカウント内の別の保管場所（KV / R2）に置く
+  3. 復旧手順で `void.lock.json` を作り直す（Void の「既存 Worker のリンク」機能が使えるかの調査が要る）
+- 閉じる条件：案を選ぶ（人の判断。案1が「正はクラウド側」に最も近い）
+
+## 3. Deploy ボタン経路の本番検証（副経路・未検証）
+
+構成は整えてあり、ローカルでの再現は通っている（REPORT.md）。本命がウィザード経路になったので、優先度は下げた。検証する点は次の4つ。
+
+- ボタンが `database_id` の無い `d1_databases` から D1 を用意して書き戻すか
+- build / deploy の初期値に `npm run build` / `npm run deploy` が入るか
+- Workers Builds が `.node-version` を読むか
+- 公開リポジトリの URL（README に置くボタンのリンク先）
