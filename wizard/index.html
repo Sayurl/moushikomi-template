@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="wizard-token" content="__WIZARD_TOKEN__" />
+    <title>申込フォームのセットアップ</title>
+    <style>
+      :root {
+        --text: #1d1d22;
+        --muted: #5c5c66;
+        --bg: #ffffff;
+        --surface: #f5f5f7;
+        --border: #d9d9e0;
+        --accent: #2f5bd3;
+        --accent-text: #ffffff;
+        --error: #b42318;
+        --ok: #1a7f37;
+        --radius: 10px;
+        color-scheme: light dark;
+        font: 16px/1.6 system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+        color: var(--text);
+        background: var(--bg);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --text: #ececf1;
+          --muted: #a6a6b0;
+          --bg: #16171d;
+          --surface: #22232b;
+          --border: #3a3b45;
+          --accent: #8aa8ff;
+          --accent-text: #10121a;
+          --error: #fda29b;
+          --ok: #6fdd8b;
+        }
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; }
+      main { max-width: 640px; margin: 0 auto; padding: 32px 20px 80px; }
+      h1 { font-size: 1.5rem; margin: 0 0 4px; }
+      h2 { font-size: 1.15rem; margin: 0 0 12px; }
+      .lead, .help { color: var(--muted); }
+      .lead { margin: 0 0 24px; }
+      .help { font-size: 0.875rem; margin: 2px 0 0; }
+      ol.steps { display: flex; gap: 8px; list-style: none; padding: 0; margin: 0 0 28px; font-size: 0.875rem; }
+      ol.steps li { flex: 1; padding: 6px 8px; border-radius: 6px; background: var(--surface); color: var(--muted); text-align: center; }
+      ol.steps li[aria-current="step"] { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+      section[hidden] { display: none; }
+      .presets { display: grid; gap: 12px; }
+      .preset { display: block; padding: 16px; border: 2px solid var(--border); border-radius: var(--radius); cursor: pointer; }
+      .preset:has(input:checked) { border-color: var(--accent); }
+      .preset input { margin-right: 8px; }
+      .preset strong { font-size: 1.05rem; }
+      .preset ul { margin: 8px 0 0; padding-left: 1.2em; color: var(--muted); font-size: 0.9rem; }
+      .field { display: grid; gap: 4px; margin-bottom: 18px; }
+      .field label { font-weight: 600; }
+      .required { margin-left: 6px; font-size: 0.75rem; color: var(--error); font-weight: 500; }
+      input[type="text"], input[type="number"], input[type="datetime-local"] {
+        width: 100%; font: inherit; color: var(--text); background: var(--surface);
+        border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+      }
+      .error { color: var(--error); font-size: 0.875rem; margin: 0; }
+      details { margin: 8px 0 20px; }
+      summary { cursor: pointer; color: var(--muted); }
+      .actions { display: flex; gap: 12px; margin-top: 24px; }
+      button { font: inherit; font-weight: 600; padding: 12px 18px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+      button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); flex: 1; }
+      button:disabled { opacity: 0.6; cursor: wait; }
+      .box { padding: 14px 16px; background: var(--surface); border-radius: var(--radius); margin: 12px 0; }
+      .box.ok { border-left: 4px solid var(--ok); }
+      .box.warn { border-left: 4px solid var(--error); }
+      .box a { color: var(--accent); word-break: break-all; }
+      .linkbutton { display: inline-block; margin-top: 8px; padding: 10px 16px; border-radius: 8px; background: var(--accent); color: var(--accent-text) !important; text-decoration: none; font-weight: 600; }
+      pre.log { max-height: 260px; overflow: auto; font-size: 0.75rem; background: var(--surface); padding: 12px; border-radius: 8px; white-space: pre-wrap; word-break: break-all; }
+      dl.summary { display: grid; grid-template-columns: 9em 1fr; gap: 6px 12px; margin: 0; }
+      dl.summary dt { color: var(--muted); }
+      dl.summary dd { margin: 0; overflow-wrap: anywhere; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>申込フォームのセットアップ</h1>
+      <p class="lead">画面の案内にそって進めると、あなた専用の申込フォームがインターネットに公開されます。</p>
+
+      <ol class="steps" aria-label="手順">
+        <li data-step="preset">1. やりたいこと</li>
+        <li data-step="inputs">2. 内容の入力</li>
+        <li data-step="confirm">3. 確認</li>
+        <li data-step="deploy">4. 公開</li>
+      </ol>
+
+      <section data-panel="preset">
+        <h2>何に使いますか？</h2>
+        <div class="presets" id="presets"></div>
+        <div class="actions"><button class="primary" id="to-inputs">次へ</button></div>
+      </section>
+
+      <section data-panel="inputs" hidden>
+        <h2>内容を入力してください</h2>
+        <form id="inputs-form" novalidate></form>
+        <details>
+          <summary>詳しい設定</summary>
+          <div class="field">
+            <label for="worker-name">公開アドレスの名前</label>
+            <input type="text" id="worker-name" autocomplete="off" />
+            <p class="help">フォームのアドレス（https://〈この名前〉.〜.workers.dev）に使われます。英小文字・数字・ハイフンのみ。変えなくて大丈夫です。</p>
+            <p class="error" id="worker-name-error"></p>
+          </div>
+        </details>
+        <div class="actions">
+          <button id="back-to-preset">戻る</button>
+          <button class="primary" id="to-confirm">内容を確認する</button>
+        </div>
+      </section>
+
+      <section data-panel="confirm" hidden>
+        <h2>この内容で準備します</h2>
+        <dl class="summary" id="summary"></dl>
+        <p class="error" id="compose-error"></p>
+        <div class="actions">
+          <button id="back-to-inputs">戻る</button>
+          <button class="primary" id="compose">準備する</button>
+        </div>
+      </section>
+
+      <section data-panel="deploy" hidden>
+        <h2>インターネットに公開する</h2>
+        <div class="box ok" id="compose-done">準備ができました。</div>
+        <p>「公開する」を押すと、Cloudflare（フォームを置く場所）への公開が始まります。</p>
+        <p class="help">初めてのときは、ブラウザで Cloudflare のログイン画面が開きます。ログインして、表示された内容を確認のうえ「許可」を押してください。Cloudflare のアカウントをまだ持っていない場合は、その画面から無料で作れます。</p>
+        <div class="actions"><button class="primary" id="deploy">公開する</button></div>
+        <div class="box" id="login-box" hidden>
+          Cloudflare のログイン画面が開かないときは、こちらを開いてください。<br />
+          <a class="linkbutton" id="login-link" target="_blank" rel="noreferrer">Cloudflare にログインする</a>
+        </div>
+        <div class="box ok" id="done-box" hidden>
+          公開できました。<br />
+          申込フォーム：<a id="app-link" target="_blank" rel="noreferrer"></a><br />
+          申込の一覧：<a id="admin-link" target="_blank" rel="noreferrer"></a>
+          <p class="help">※ 申込の一覧はまだ誰でも開けます。一覧を守る設定は次の段階で追加します。</p>
+        </div>
+        <div class="box warn" id="fail-box" hidden>公開がうまくいきませんでした。下の記録をそのままサポートに送ってください。</div>
+        <details id="log-details">
+          <summary>処理の記録</summary>
+          <pre class="log" id="log"></pre>
+        </details>
+      </section>
+    </main>
+    <script src="/wizard.js"></script>
+  </body>
+</html>

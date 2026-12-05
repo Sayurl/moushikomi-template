@@ -10,7 +10,9 @@
     "preview": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev",
     "db:generate": "cd app && void db generate",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
-    "postinstall": "cd app && void prepare"
+    "postinstall": "cd app && void prepare",
+    "wizard": "node wizard/server.mjs",
+    "compose": "node tools/compose.mjs"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",

@@ -205,8 +205,10 @@ export async function compose({ outDir, inPlace = false, presetId, inputs, worke
   writeFileSync(join(appDir, "void.config.ts"), voidConfigSource(workerName));
   log(`✓ 構成を組み立てました：${manifests.map((m) => m.label).join("、")}\n`);
 
-  // 3. マイグレーション。デプロイ済みの履歴は書き換えず、差分だけを足す
-  const fresh = inPlace || !previous;
+  // 3. マイグレーション。デプロイ済み（void.lock.json がある）なら履歴は書き換えず、差分だけを足す。
+  //    まだデプロイしていなければ、入力の変更も含めて最初から組み直す
+  const deployed = !inPlace && existsSync(join(appDir, "void.lock.json"));
+  const fresh = !deployed;
   if (fresh) rmSync(join(appDir, "db/migrations"), { recursive: true, force: true });
   const before = new Set(listMigrations(appDir));
   await runVoid(appDir, ["db", "generate"], () => {});
