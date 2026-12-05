@@ -22,6 +22,7 @@ export const manifest: ModuleManifest = {
     { key: "ACCESS_AUD", help: "Cloudflare Access アプリケーションの AUD タグ", secret: false },
   ],
   seed: (inputs, quote) => [
-    `INSERT INTO campaigns (id, name, status) VALUES ('default', ${quote(inputs.campaignName)}, 'open');`,
+    // statusFlow は利用者の入力ではなく、構成プログラムがプリセットから入れる
+    `INSERT INTO campaigns (id, name, status, status_flow) VALUES ('default', ${quote(inputs.campaignName)}, 'open', ${quote(inputs.statusFlow || null)});`,
   ],
 };

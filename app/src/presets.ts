@@ -8,6 +8,8 @@ export interface Preset {
   description: string;
   /** 背骨（core）以外に有効にするモジュール */
   modules: string[];
+  /** 申込の状態の流れ（src/status/flow.ts の語彙）。省略時は既定の流れ */
+  statusFlow?: string[];
 }
 
 export const presets: Preset[] = [

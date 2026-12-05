@@ -1,9 +1,8 @@
 import { db, eq } from "void/db";
-import { campaigns } from "../core/schema";
+import { campaigns, mailSettings } from "../core/schema";
 import { publishedFields } from "../../form/revisions";
 import { MAIL_PROVIDERS, sendMail, type MailProviderId } from "../../mail";
 import type { ServerModule } from "../server-types";
-import { mailSettings } from "./schema";
 import { manifest } from "./manifest";
 
 function errorCode(error: unknown): string {

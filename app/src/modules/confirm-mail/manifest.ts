@@ -48,6 +48,6 @@ export const manifest: ModuleManifest = {
   // 公開時に Cloudflare 側のメール設定を始めてしまう
   voidConfig: (inputs) => (inputs.mailProvider === "cloudflare" ? { email: { from: inputs.mailFrom } } : {}),
   seed: (inputs, quote) => [
-    `INSERT INTO mail_settings (campaign_id, reply_to, provider, mail_from) VALUES ('default', ${quote(inputs.mailReplyTo || null)}, ${quote(inputs.mailProvider || "cloudflare")}, ${quote(inputs.mailFrom || null)});`,
+    `INSERT OR REPLACE INTO mail_settings (campaign_id, reply_to, provider, mail_from) VALUES ('default', ${quote(inputs.mailReplyTo || null)}, ${quote(inputs.mailProvider || "cloudflare")}, ${quote(inputs.mailFrom || null)});`,
   ],
 };

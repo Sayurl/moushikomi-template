@@ -78,3 +78,18 @@ export const applicationEvents = sqliteTable("application_events", {
   actor: text("actor").notNull(),
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
 });
+
+/**
+ * 店舗のメールの送り方（店舗の設定はデータとして D1 に持つ）。受付完了・発送通知などメールを送るモジュールが共通で使う。
+ * 行が無ければ送らない（送り手 none）。初期値はメールを送るモジュールの seed が入れる
+ */
+export const mailSettings = sqliteTable("mail_settings", {
+  campaignId: text("campaign_id")
+    .primaryKey()
+    .references(() => campaigns.id),
+  replyTo: text("reply_to"),
+  /** 送り手（src/mail の MailProviderId）。cloudflare / resend / none */
+  provider: text("provider").notNull().default("cloudflare"),
+  /** 送信元アドレス（resend などで使う。cloudflare は void.config.ts の email.from） */
+  mailFrom: text("mail_from"),
+});

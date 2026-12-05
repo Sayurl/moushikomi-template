@@ -58,5 +58,13 @@ CREATE TABLE `mail_log` (
 	`created_at` text DEFAULT (datetime('now')) NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE `mail_settings` (
+	`campaign_id` text PRIMARY KEY NOT NULL,
+	`reply_to` text,
+	`provider` text DEFAULT 'cloudflare' NOT NULL,
+	`mail_from` text,
+	FOREIGN KEY (`campaign_id`) REFERENCES `campaigns`(`id`) ON UPDATE no action ON DELETE no action
+);
+--> statement-breakpoint
 -- 初期データ（構成プログラムが追記）
-INSERT INTO campaigns (id, name, status) VALUES ('default', '申込受付', 'open');
+INSERT INTO campaigns (id, name, status, status_flow) VALUES ('default', '申込受付', 'open', NULL);

@@ -221,6 +221,9 @@ export async function compose({
   const catalog = await loadCatalog();
   const manifests = resolveModules(catalog, presetId, extraModules);
   const { values, errors } = validateInputs(manifests, inputs, { useDefaults: inPlace });
+  // プリセットが決める値（利用者の入力ではない）。core の seed が使う
+  const preset = catalog.presets.find((p) => p.id === presetId);
+  if (preset?.statusFlow) values.statusFlow = JSON.stringify(preset.statusFlow);
   if (Object.keys(errors).length > 0) {
     const e = new Error("入力に誤りがあります");
     e.fieldErrors = errors;
