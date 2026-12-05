@@ -3,7 +3,7 @@ import { modules } from "./composition.generated";
 import type { AcceptedApplication } from "./modules/server-types";
 import { newReceiptCode } from "./receipt";
 
-export type AcceptResult = { ok: true; receiptCode: string } | { ok: false; reason: string };
+export type AcceptResult = { ok: true; receiptCode: string; redirectTo?: string } | { ok: false; reason: string };
 
 /**
  * 申込を1件受け付ける。
@@ -16,7 +16,7 @@ export async function acceptApplication(
   campaignId: string,
   email: string,
   payload: Record<string, string>,
-  submission: { body: Record<string, unknown>; ip: string | null },
+  submission: { body: Record<string, unknown>; ip: string | null; origin: string },
 ): Promise<AcceptResult> {
   for (const m of modules) {
     const reason = await m.verifySubmission?.(submission);
@@ -50,7 +50,19 @@ export async function acceptApplication(
       console.error(`[${m.manifest.id}] afterAccept failed`, error);
     }
   }
-  return { ok: true, receiptCode };
+  let redirectTo: string | undefined;
+  for (const m of modules) {
+    try {
+      const url = await m.paymentRedirect?.(accepted, { origin: submission.origin });
+      if (url) {
+        redirectTo = url;
+        break;
+      }
+    } catch (error) {
+      console.error(`[${m.manifest.id}] paymentRedirect failed`, error instanceof Error ? error.name : "UNKNOWN");
+    }
+  }
+  return { ok: true, receiptCode, ...(redirectTo ? { redirectTo } : {}) };
 }
 
 /** フォームと管理画面に出す補足 */

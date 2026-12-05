@@ -1,0 +1,109 @@
+import { env } from "void/env";
+import { and, db, eq } from "void/db";
+import { applications } from "../core/schema";
+import type { ServerModule } from "../server-types";
+import { changeStatus } from "../../status/change";
+import { createCheckoutSession } from "./api";
+import { manifest } from "./manifest";
+import { payments, stripeSettings } from "./schema";
+
+function errorCode(error: unknown): string {
+  if (error instanceof Error && /^STRIPE_[A-Z0-9_]+$/.test(error.message)) return error.message;
+  return "STRIPE_UNKNOWN";
+}
+
+const stripe: ServerModule = {
+  manifest,
+  async paymentRedirect(application, { origin }) {
+    try {
+      const secretKey = env.STRIPE_SECRET_KEY as string | undefined;
+      if (!secretKey) {
+        console.error("[stripe] checkout failed", "STRIPE_MISSING_SECRET_KEY");
+        return null;
+      }
+      const [settings] = await db.select().from(stripeSettings)
+        .where(eq(stripeSettings.campaignId, application.campaignId));
+      if (!settings) {
+        console.error("[stripe] checkout failed", "STRIPE_SETTINGS_NOT_FOUND");
+        return null;
+      }
+      const session = await createCheckoutSession(secretKey, {
+        productName: settings.productName,
+        amountYen: settings.amountYen,
+        email: application.email,
+        receiptCode: application.receiptCode,
+        applicationId: application.applicationId,
+        origin,
+      });
+      if (!session.url) throw new Error("STRIPE_INVALID_RESPONSE");
+      await db.insert(payments).values({
+        applicationId: application.applicationId,
+        sessionId: session.id,
+        amount: settings.amountYen,
+        status: "created",
+      });
+      await changeStatus(application.campaignId, application.applicationId, "awaiting_payment", "stripe");
+      return session.url;
+    } catch (error) {
+      console.error("[stripe] checkout failed", errorCode(error));
+      return null;
+    }
+  },
+  async describe(campaignId) {
+    const [settings] = await db.select({ amountYen: stripeSettings.amountYen })
+      .from(stripeSettings).where(eq(stripeSettings.campaignId, campaignId));
+    return settings ? [`お支払い：${settings.amountYen}円（カード決済）`] : [];
+  },
+};
+
+export async function markPaymentPaid(sessionId: string, applicationId: number): Promise<void> {
+  const [payment] = await db.select({ id: payments.id }).from(payments)
+    .where(and(eq(payments.sessionId, sessionId), eq(payments.applicationId, applicationId)));
+  if (!payment) return;
+  await db.update(payments).set({ status: "paid", paidAt: new Date().toISOString() })
+    .where(eq(payments.id, payment.id));
+  const [application] = await db.select({ campaignId: applications.campaignId })
+    .from(applications).where(eq(applications.id, applicationId));
+  if (application) await changeStatus(application.campaignId, applicationId, "paid", "stripe");
+}
+
+export async function validatePaymentSession(
+  sessionId: string,
+  applicationId: number,
+  amountTotal: unknown,
+  currency: unknown,
+  clientReferenceId: unknown,
+): Promise<boolean> {
+  if (currency !== "jpy") {
+    console.error("[stripe] webhook rejected", "STRIPE_PAYMENT_CURRENCY_MISMATCH");
+    return false;
+  }
+
+  const [payment] = await db.select({ amount: payments.amount }).from(payments)
+    .where(and(eq(payments.sessionId, sessionId), eq(payments.applicationId, applicationId)));
+  if (!payment) {
+    console.error("[stripe] webhook rejected", "STRIPE_PAYMENT_NOT_FOUND");
+    return false;
+  }
+  if (amountTotal !== payment.amount) {
+    console.error("[stripe] webhook rejected", "STRIPE_PAYMENT_AMOUNT_MISMATCH");
+    return false;
+  }
+
+  const [application] = await db.select({ receiptCode: applications.receiptCode })
+    .from(applications).where(eq(applications.id, applicationId));
+  if (!application || clientReferenceId !== application.receiptCode) {
+    console.error("[stripe] webhook rejected", "STRIPE_RECEIPT_MISMATCH");
+    return false;
+  }
+  return true;
+}
+
+export async function markPaymentExpired(sessionId: string): Promise<void> {
+  await db.update(payments).set({ status: "expired" }).where(and(
+    eq(payments.sessionId, sessionId),
+    eq(payments.status, "created"),
+  ));
+}
+
+export default stripe;

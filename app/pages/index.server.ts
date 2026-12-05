@@ -46,8 +46,11 @@ export const action = defineHandler(async (c) => {
   const result = await acceptApplication(CAMPAIGN_ID, email, payload, {
     body: body as Record<string, unknown>,
     ip: c.req.header("CF-Connecting-IP") ?? null,
+    origin: new URL(c.req.url).origin,
   });
   // Void のクライアントは 4xx の text/plain 本文をそのままフォームのエラー表示に使う
   if (!result.ok) return c.text(result.reason, 409);
-  return c.redirect(`/thanks?no=${encodeURIComponent(result.receiptCode)}`);
+  return c.redirect(result.redirectTo
+    ? new URL(result.redirectTo)
+    : `/thanks?no=${encodeURIComponent(result.receiptCode)}`);
 });
