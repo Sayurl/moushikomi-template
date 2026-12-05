@@ -18,5 +18,11 @@ export default defineConfig({
   },
   cloudflare: {
     name: "moushikomi-template",
+    // 公開アドレス（workers.dev）と版ごとのプレビュー URL を明示する。書いていないと、2回目以降の
+    // void deploy が「ダッシュボードで管理された設定」とみなして止まる（新しい Worker の既定値に合わせる）
+    workers_dev: true,
+    preview_urls: true,
+    // 独自ドメインのルートは使わない（明示しないと、前の版から引き継ごうとして止まることがある）
+    routes: [],
   },
 });

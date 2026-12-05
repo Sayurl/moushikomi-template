@@ -1,7 +1,7 @@
 import { sendEmail } from "void/email";
 import { db, eq } from "void/db";
 import { campaigns } from "../core/schema";
-import { formFields } from "../../form-definition";
+import { publishedFields } from "../../form/revisions";
 import type { ServerModule } from "../server-types";
 import { mailSettings } from "./schema";
 import { manifest } from "./manifest";
@@ -25,9 +25,9 @@ const confirmMail: ServerModule = {
       if (!campaign) return;
 
       const replyTo = settings?.replyTo || undefined;
-      const details = formFields
+      const details = (await publishedFields())
         .filter((field) => field.type !== "email")
-        .map((field) => `${field.label}：${payload[field.name] ?? ""}`);
+        .map((field) => `${field.label}：${payload[field.key] ?? ""}`);
       const text = [
         "この度はお申込みありがとうございます。",
         "以下の内容で受け付けました。",
