@@ -88,6 +88,23 @@ export function validateInputs(manifests, raw, { useDefaults = false } = {}) {
       values[input.key] = v;
     }
   }
+  for (const m of manifests) {
+    for (const key of m.requiresInputs ?? []) {
+      if (!String(values[key] ?? "").trim()) {
+        errors[key] = key === "priceYen"
+          ? "代金（円）を入力してください（カード決済／銀行振込に必要です）"
+          : `${key}を入力してください`;
+      }
+    }
+    for (const conflict of m.conflictsWith ?? []) {
+      if (manifests.some((enabled) => enabled.id === conflict)) {
+        const pair = [m.id, conflict].sort().join(":");
+        errors[`conflict:${pair}`] = pair === "bank-transfer:stripe"
+          ? "カード決済と銀行振込は、今は同時に使えません"
+          : `${m.label}と${conflict}は同時に使えません`;
+      }
+    }
+  }
   return { values, errors };
 }
 

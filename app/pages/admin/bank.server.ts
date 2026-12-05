@@ -1,0 +1,19 @@
+import { defineHandler, defineHead } from "void";
+import { db, eq } from "void/db";
+import { CAMPAIGN_ID } from "../../src/form/revisions";
+import { modules } from "../../src/composition.generated";
+import { bankTransferSettings } from "../../src/modules/bank-transfer/schema";
+import type { InferProps } from "void";
+
+export type Props = InferProps<typeof loader>;
+export const loader = defineHandler(async (context) => {
+  context.header("Cache-Control", "private, no-store");
+  if (!modules.some((module) => module.manifest.id === "bank-transfer")) return context.text("Not found", 404);
+  const [settings] = await db.select().from(bankTransferSettings)
+    .where(eq(bankTransferSettings.campaignId, CAMPAIGN_ID));
+  return { configured: Boolean(settings) };
+});
+export const head = defineHead(() => ({
+  title: "銀行振込の入金確認",
+  meta: [{ name: "robots", content: "noindex, nofollow" }],
+}));

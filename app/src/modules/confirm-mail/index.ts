@@ -4,6 +4,7 @@ import { publishedFields } from "../../form/revisions";
 import { MAIL_PROVIDERS, sendMail, type MailProviderId } from "../../mail";
 import type { ServerModule } from "../server-types";
 import { manifest } from "./manifest";
+import { modules } from "../../composition.generated";
 
 function errorCode(error: unknown): string {
   if (typeof error === "object" && error !== null && "code" in error && typeof error.code === "string") {
@@ -27,6 +28,9 @@ const confirmMail: ServerModule = {
       const details = (await publishedFields())
         .filter((field) => field.type !== "email")
         .map((field) => `${field.label}：${payload[field.key] ?? ""}`);
+      const notices = (await Promise.all(modules.map((module) =>
+        module.applicantNotice?.(campaignId, receiptCode) ?? Promise.resolve([]))))
+        .flat();
       const text = [
         "この度はお申込みありがとうございます。",
         "以下の内容で受け付けました。",
@@ -36,6 +40,7 @@ const confirmMail: ServerModule = {
         "",
         "―― お申込み内容 ――",
         ...details,
+        ...(notices.length ? ["", ...notices] : []),
         "――――――――――――",
         "",
         "お問い合わせの際は、受付番号をお知らせください。",

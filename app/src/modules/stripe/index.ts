@@ -1,11 +1,11 @@
 import { env } from "void/env";
 import { and, db, eq } from "void/db";
-import { applicationEvents, applications } from "../core/schema";
+import { applicationEvents, applications, campaigns, payments } from "../core/schema";
 import type { ServerModule } from "../server-types";
 import { changeStatus } from "../../status/change";
 import { createCheckoutSession } from "./api";
 import { manifest } from "./manifest";
-import { payments, stripeSettings } from "./schema";
+import { stripeSettings } from "./schema";
 
 function errorCode(error: unknown): string {
   if (error instanceof Error && /^STRIPE_[A-Z0-9_]+$/.test(error.message)) return error.message;
@@ -23,13 +23,15 @@ const stripe: ServerModule = {
       }
       const [settings] = await db.select().from(stripeSettings)
         .where(eq(stripeSettings.campaignId, application.campaignId));
-      if (!settings) {
+      const [campaign] = await db.select({ priceYen: campaigns.priceYen }).from(campaigns)
+        .where(eq(campaigns.id, application.campaignId));
+      if (!settings || !campaign?.priceYen) {
         console.error("[stripe] checkout failed", "STRIPE_SETTINGS_NOT_FOUND");
         return null;
       }
       const session = await createCheckoutSession(secretKey, {
         productName: settings.productName,
-        amountYen: settings.amountYen,
+        amountYen: campaign.priceYen,
         email: application.email,
         receiptCode: application.receiptCode,
         applicationId: application.applicationId,
@@ -38,8 +40,9 @@ const stripe: ServerModule = {
       if (!session.url) throw new Error("STRIPE_INVALID_RESPONSE");
       await db.insert(payments).values({
         applicationId: application.applicationId,
-        sessionId: session.id,
-        amount: settings.amountYen,
+        method: "stripe",
+        externalRef: session.id,
+        amount: campaign.priceYen,
         status: "created",
       });
       await changeStatus(application.campaignId, application.applicationId, "awaiting_payment", "stripe");
@@ -50,18 +53,22 @@ const stripe: ServerModule = {
     }
   },
   async describe(campaignId) {
-    const [settings] = await db.select({ amountYen: stripeSettings.amountYen })
-      .from(stripeSettings).where(eq(stripeSettings.campaignId, campaignId));
-    return settings ? [`お支払い：${settings.amountYen}円（カード決済）`] : [];
+    const [campaign] = await db.select({ priceYen: campaigns.priceYen })
+      .from(campaigns).where(eq(campaigns.id, campaignId));
+    return campaign?.priceYen ? [`お支払い：${campaign.priceYen}円（カード決済）`] : [];
   },
 };
 
 export async function markPaymentPaid(sessionId: string, applicationId: number): Promise<void> {
-  const [payment] = await db.select({ id: payments.id }).from(payments)
-    .where(and(eq(payments.sessionId, sessionId), eq(payments.applicationId, applicationId)));
-  if (!payment) return;
-  await db.update(payments).set({ status: "paid", paidAt: new Date().toISOString() })
-    .where(eq(payments.id, payment.id));
+  const [payment] = await db.select({
+    id: payments.id, status: payments.status, amount: payments.amount,
+  }).from(payments)
+    .where(and(eq(payments.externalRef, sessionId), eq(payments.applicationId, applicationId)));
+  if (!payment || payment.status !== "created") return;
+  const updated = await db.update(payments).set({ status: "paid", paidAmount: payment.amount,
+    paidAt: new Date().toISOString() })
+    .where(and(eq(payments.id, payment.id), eq(payments.status, "created"))).returning({ id: payments.id });
+  if (!updated.length) return;
   const [application] = await db.select({ campaignId: applications.campaignId })
     .from(applications).where(eq(applications.id, applicationId));
   if (application) await changeStatus(application.campaignId, applicationId, "paid", "stripe");
@@ -101,7 +108,7 @@ export async function validatePaymentSession(
   }
 
   const [payment] = await db.select({ amount: payments.amount }).from(payments)
-    .where(and(eq(payments.sessionId, sessionId), eq(payments.applicationId, applicationId)));
+    .where(and(eq(payments.externalRef, sessionId), eq(payments.applicationId, applicationId)));
   if (!payment) {
     await recordPaymentMismatch(applicationId, "STRIPE_PAYMENT_NOT_FOUND");
     return false;
@@ -122,7 +129,7 @@ export async function validatePaymentSession(
 
 export async function markPaymentExpired(sessionId: string): Promise<void> {
   await db.update(payments).set({ status: "expired" }).where(and(
-    eq(payments.sessionId, sessionId),
+    eq(payments.externalRef, sessionId),
     eq(payments.status, "created"),
   ));
 }
