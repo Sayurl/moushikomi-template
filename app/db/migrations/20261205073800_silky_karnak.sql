@@ -35,5 +35,16 @@ CREATE TABLE `_instance_state` (
 	`updated_at` text DEFAULT (datetime('now')) NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE `mail_log` (
+	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+	`purpose` text NOT NULL,
+	`provider` text NOT NULL,
+	`recipient_domain` text NOT NULL,
+	`subject` text NOT NULL,
+	`ok` integer NOT NULL,
+	`error_code` text,
+	`created_at` text DEFAULT (datetime('now')) NOT NULL
+);
+--> statement-breakpoint
 -- 初期データ（構成プログラムが追記）
 INSERT INTO campaigns (id, name, status) VALUES ('default', '申込受付', 'open');
