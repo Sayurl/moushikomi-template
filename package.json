@@ -4,9 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "postinstall": "void prepare"
+    "dev": "cd app && vite",
+    "build": "cd app && vite build && cd .. && node scripts/check-wrangler.mjs",
+    "deploy": "wrangler deploy && wrangler d1 migrations apply DB --remote",
+    "preview": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev",
+    "db:generate": "cd app && void db generate",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "postinstall": "cd app && void prepare"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
@@ -15,7 +19,8 @@
     "oxc-transform-react": "^0.156.0",
     "typescript": "^7.0.2",
     "vite": "^8.0.10",
-    "void": "1.13.1"
+    "void": "1.13.1",
+    "wrangler": "^4.171.0"
   },
   "dependencies": {
     "hono": "^4.13.23",
@@ -25,5 +30,12 @@
   },
   "engines": {
     "node": "^24.22.0 || >=26.12.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "DB": {
+        "description": "申込データを保存するデータベース（D1）。名前は任意です。"
+      }
+    }
   }
 }

@@ -1,0 +1,33 @@
+// デプロイ設定の正（配布物の一部としてコミットする）。
+//
+// - Deploy to Cloudflare ボタンはこのファイルを読んで D1 を用意し、作った ID をここへ書き戻す
+// - `npm run deploy`（= wrangler）もこのファイルでデプロイし、マイグレーションを流す
+// - app/ は Void が担う範囲（アプリのビルド、スキーマからの SQL 生成、ローカル開発）。Void がビルド時に
+//   書き出す app/dist/ssr/wrangler.json はデプロイには使わず、scripts/check-wrangler.mjs が
+//   このファイルとの食い違いをビルドの最後に検出する
+//
+// 詳細と理由は CONTRIBUTION_NOTES.md。
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "moushikomi-template",
+  "main": "app/dist/ssr/index.js",
+  "compatibility_date": "2026-03-24",
+  "compatibility_flags": ["nodejs_als"],
+  // Void のビルド出力はバンドル済みの ES モジュール群。wrangler では再バンドルしない
+  "no_bundle": true,
+  "rules": [{ "type": "ESModule", "globs": ["**/*.js", "**/*.mjs"] }],
+  "assets": {
+    "directory": "app/dist/client",
+    "binding": "ASSETS",
+    "not_found_handling": "none",
+    // ページと API はワーカーへ、ビルド済みの静的ファイル（/assets/*）はワーカーを通さず配る
+    "run_worker_first": ["/**", "!/assets/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "moushikomi",
+      "migrations_dir": "app/db/migrations"
+    }
+  ]
+}

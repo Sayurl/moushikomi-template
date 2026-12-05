@@ -8,3 +8,4 @@ dist
 .env.*
 *.tsbuildinfo
 .DS_Store
+.wrangler
