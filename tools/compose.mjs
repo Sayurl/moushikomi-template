@@ -211,6 +211,11 @@ export async function compose({ outDir, inPlace = false, presetId, inputs, worke
   const fresh = !deployed;
   if (fresh) rmSync(join(appDir, "db/migrations"), { recursive: true, force: true });
   const before = new Set(listMigrations(appDir));
+  // マイグレーションはファイル名の時刻（UTC・秒単位）順に適用される。直前のものと同じ秒に作ると、
+  // 名前の後半（ランダムな語）で順序が決まって逆転しうるので、次の秒まで待つ
+  const latest = [...before].pop()?.slice(0, 14);
+  const utcStamp = () => new Date().toISOString().replace(/\D/g, "").slice(0, 14);
+  while (latest && utcStamp() <= latest) await new Promise((r) => setTimeout(r, 200));
   await runVoid(appDir, ["db", "generate"], () => {});
   const created = listMigrations(appDir).filter((f) => !before.has(f));
 
