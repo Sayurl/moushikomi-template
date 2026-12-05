@@ -4,7 +4,7 @@ import type { InferProps } from "void";
 import { and, db, desc, eq } from "void/db";
 import { z } from "zod";
 import { describeCampaign } from "../../src/accept";
-import { CAMPAIGN_ID } from "../../src/form-definition";
+import { CAMPAIGN_ID, publishedFields } from "../../src/form/revisions";
 
 // 認証（Cloudflare Access）は前段に付ける前提。現状は無認証で一覧を返す。
 export type Props = InferProps<typeof loader>;
@@ -21,6 +21,7 @@ export const loader = defineHandler(async (c) => {
     campaign: campaign ? { name: campaign.name, status: campaign.status } : null,
     notes: await describeCampaign(CAMPAIGN_ID),
     applications: rows,
+    fields: await publishedFields(),
   };
 });
 

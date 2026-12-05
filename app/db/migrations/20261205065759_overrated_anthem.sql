@@ -17,6 +17,18 @@ CREATE TABLE `campaigns` (
 	`created_at` text DEFAULT (datetime('now')) NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE `form_revisions` (
+	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+	`campaign_id` text NOT NULL,
+	`status` text NOT NULL,
+	`fields` text NOT NULL,
+	`content_hash` text NOT NULL,
+	`check_result` text,
+	`created_at` text DEFAULT (datetime('now')) NOT NULL,
+	`published_at` text,
+	FOREIGN KEY (`campaign_id`) REFERENCES `campaigns`(`id`) ON UPDATE no action ON DELETE no action
+);
+--> statement-breakpoint
 CREATE TABLE `_instance_state` (
 	`path` text PRIMARY KEY NOT NULL,
 	`content` text NOT NULL,

@@ -1,4 +1,4 @@
-import { formFields } from "../form-definition";
+import type { FormField } from "../form/fields";
 
 const STATUS_LABEL: Record<string, string> = { received: "受付", confirmed: "確認", accepted: "確定" };
 const TIME_ZONE = "Asia/Tokyo";
@@ -38,15 +38,35 @@ export function toJst(utc: string): string {
 }
 
 /** 申込一覧の CSV（Excel で文字化けしないよう UTF-8 BOM 付き、CRLF） */
-export function applicationsCsv(rows: CsvRow[]): string {
-  const payloadFields = formFields.filter((f) => f.type !== "email");
-  const header = ["受付番号", "受付日時（日本時間）", "状態", "メールアドレス", ...payloadFields.map((f) => f.label)];
-  const lines = [header, ...rows.map((r) => [
-    r.receiptCode,
-    toJst(r.createdAt),
-    STATUS_LABEL[r.status] ?? r.status,
-    r.email,
-    ...payloadFields.map((f) => r.payload[f.name] ?? ""),
+export function applicationsCsv(rows: CsvRow[], fields: FormField[]): string {
+  const payloadFields = fields.filter(field => field.type !== "email");
+  const currentKeys = new Set(payloadFields.map(field => field.key));
+  const rowPayloadKeys = rows.flatMap(row => Object.keys(row.payload ?? {}));
+  const oldKeys = [...new Set(rowPayloadKeys)]
+    .filter(key => !currentKeys.has(key))
+    .sort();
+  const currentColumns = payloadFields.map(field => ({
+    key: field.key,
+    label: field.label,
+  }));
+  const oldColumns = oldKeys.map(key => ({
+    key,
+    label: `（以前の項目）${key}`,
+  }));
+  const columns = [...currentColumns, ...oldColumns];
+  const header = [
+    "受付番号",
+    "受付日時（日本時間）",
+    "状態",
+    "メールアドレス",
+    ...columns.map(column => column.label),
+  ];
+  const lines = [header, ...rows.map(row => [
+    row.receiptCode,
+    toJst(row.createdAt),
+    STATUS_LABEL[row.status] ?? row.status,
+    row.email,
+    ...columns.map(column => row.payload[column.key] ?? ""),
   ])];
   return `﻿${lines.map((cells) => cells.map(csvCell).join(",")).join("\r\n")}\r\n`;
 }

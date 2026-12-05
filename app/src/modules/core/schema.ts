@@ -28,6 +28,17 @@ export const applications = sqliteTable("applications", {
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
 });
 
+export const formRevisions = sqliteTable("form_revisions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id),
+  status: text("status", { enum: ["draft", "published", "retired"] }).notNull(),
+  fields: text("fields").notNull(),
+  contentHash: text("content_hash").notNull(),
+  checkResult: text("check_result"),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+  publishedAt: text("published_at"),
+});
+
 /**
  * 店舗の状態（構成の記録・リソース ID・マイグレーション一式）の預け先。
  * 正はクラウド側に置き、利用者の PC は使い捨てにする（DESIGN_NOTES の復旧の設計）。
