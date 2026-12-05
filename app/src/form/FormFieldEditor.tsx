@@ -1,5 +1,19 @@
 import type { FormField, FieldType } from "./fields";
 
+/** 型の表示名（店主向け） */
+const FIELD_TYPE_LABEL: Record<FieldType, string> = {
+  text: "1行の文字",
+  textarea: "複数行の文字",
+  email: "メールアドレス",
+  tel: "電話番号",
+  number: "数字",
+  date: "日付",
+  postal_code: "郵便番号",
+  select: "選択（プルダウン）",
+  radio: "選択（ボタン）",
+  checkbox: "チェック（はい）",
+};
+
 const fieldTypes: FieldType[] = [
   "text",
   "textarea",
@@ -60,14 +74,6 @@ export function FormFieldEditor({
       </header>
 
       <label>
-        項目キー
-        <input
-          value={field.key}
-          disabled={isEmail}
-          onChange={event => onChange(index, { key: event.target.value })}
-        />
-      </label>
-      <label>
         ラベル
         <input
           value={field.label}
@@ -82,7 +88,11 @@ export function FormFieldEditor({
           disabled={isEmail}
           onChange={event => changeFieldType(event.target.value, field, index, onChange)}
         >
-          {fieldTypes.map(type => <option key={type} value={type}>{type}</option>)}
+          {fieldTypes.map(type => (
+            <option key={type} value={type}>
+              {FIELD_TYPE_LABEL[type]}
+            </option>
+          ))}
         </select>
       </label>
       <label className="editor-check">
@@ -116,10 +126,21 @@ export function FormFieldEditor({
             width: event.target.value as FormField["width"],
           })}
         >
-          <option value="full">全幅</option>
-          <option value="half">半分幅</option>
+          <option value="full">1行に1つ</option>
+          <option value="half">2つ並べる（次の項目と組）</option>
         </select>
       </label>
+      <details className="field-advanced">
+        <summary>詳しい設定</summary>
+        <label>
+          項目キー（集計や CSV の内部名。英小文字・数字・_ で始まりは英字）
+          <input
+            value={field.key}
+            disabled={isEmail}
+            onChange={event => onChange(index, { key: event.target.value })}
+          />
+        </label>
+      </details>
 
       {errors.map((error, errorIndex) => (
         <p className="field-error" key={errorIndex}>{error}</p>
