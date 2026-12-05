@@ -94,6 +94,22 @@ function renderPresets() {
 // 2. 入力
 function inputField(input, error, locked = false) {
   const id = `in-${input.key}`;
+  if (input.type === "select") {
+    const select = el(
+      "select",
+      { id, name: input.key, disabled: locked },
+      ...(input.options ?? []).map((o) => el("option", { value: o.value, text: o.label })),
+    );
+    select.value = state.inputs[input.key] ?? input.defaultValue ?? input.options?.[0]?.value ?? "";
+    return el(
+      "div",
+      { class: "field" },
+      el("label", { for: id }, input.label, input.required ? el("span", { class: "required", text: "必須" }) : ""),
+      select,
+      input.help ? el("p", { class: "help", text: input.help }) : "",
+      el("p", { class: "error", text: error ?? "" }),
+    );
+  }
   const type = { datetime: "datetime-local", number: "number", email: "email" }[input.type] ?? "text";
   const field = el("input", {
     id,

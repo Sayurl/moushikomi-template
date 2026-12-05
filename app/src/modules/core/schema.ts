@@ -39,3 +39,17 @@ export const instanceState = sqliteTable("_instance_state", {
   content: text("content").notNull(),
   updatedAt: text("updated_at").notNull().default(sql`(datetime('now'))`),
 });
+
+/**
+ * 送ったメールの記録（監査と、届かないときの確認用）。本文と宛先のアドレスは持たない（宛先はドメインだけ）。
+ */
+export const mailLog = sqliteTable("mail_log", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  purpose: text("purpose").notNull(),
+  provider: text("provider").notNull(),
+  recipientDomain: text("recipient_domain").notNull(),
+  subject: text("subject").notNull(),
+  ok: integer("ok").notNull(),
+  errorCode: text("error_code"),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+});

@@ -11,7 +11,9 @@
 export interface ModuleInput {
   key: string;
   label: string;
-  type: "text" | "email" | "number" | "datetime";
+  type: "text" | "email" | "number" | "datetime" | "select";
+  /** select のときの選択肢 */
+  options?: { value: string; label: string }[];
   required: boolean;
   help?: string;
   /** Deploy ボタン経路など、入力が無いときに使う既定値 */

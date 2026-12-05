@@ -80,6 +80,9 @@ export function validateInputs(manifests, raw, { useDefaults = false } = {}) {
       if (input.type === "email" && (v.length > 254 || !/^[^\s@<>()"',;]+@[^\s@<>()"',;]+\.[^\s@<>()"',;]+$/.test(v))) {
         errors[input.key] = `${input.label}の形式が正しくありません`;
       }
+      if (input.type === "select" && !(input.options ?? []).some((o) => o.value === v)) {
+        errors[input.key] = `${input.label}の選択が正しくありません`;
+      }
       if (input.type === "number" && !/^[1-9]\d{0,6}$/.test(v)) errors[input.key] = `${input.label}は1以上の整数で入力してください`;
       if (input.type === "datetime" && !DATETIME_UTC.test(v)) errors[input.key] = `${input.label}の形式が正しくありません`;
       values[input.key] = v;
