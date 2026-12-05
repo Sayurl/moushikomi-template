@@ -10,6 +10,7 @@ export const manifest: ModuleManifest = {
   label: "カード決済（Stripe）",
   description: "申込のあと、Stripe の決済ページでお支払いいただきます" +
     "（カード情報はこのサービスを通りません）。",
+  statusFlow: ["received", "awaiting_payment", "paid", "accepted"],
   inputs: [
     { key: "productName", label: "品名", type: "text", required: true },
     { key: "amountYen", label: "金額（円）", type: "number", required: true },

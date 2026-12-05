@@ -8,6 +8,7 @@ import "../style.css";
 
 const FLOW_CHOICES = [
   { id: "application", label: "申込（受付 → 確認済み → 確定）" },
+  { id: "paid_application", label: "決済つき申込（受付 → 未入金 → 入金済 → 確定）" },
   { id: "sales", label: "販売（受付 → 未入金 → 入金済 → 製作中 → 発送済 → 完了）" },
 ] as const;
 
@@ -127,7 +128,10 @@ function StatusSelect({ id, status, flow }: { id: number; status: string; flow: 
 
 /** キャンペーンで使う状態の流れを選ぶ（使わない状態は一覧の選択肢から消える） */
 function FlowSelect({ flow }: { flow: Status[] }) {
-  const current = JSON.stringify(flow) === JSON.stringify(DEFAULT_FLOWS.sales) ? "sales" : "application";
+  const current =
+    (Object.keys(DEFAULT_FLOWS) as (keyof typeof DEFAULT_FLOWS)[]).find(
+      (id) => JSON.stringify(flow) === JSON.stringify(DEFAULT_FLOWS[id]),
+    ) ?? "application";
   const [saving, setSaving] = useState(false);
   return (
     <label className="flow-select">
@@ -137,7 +141,8 @@ function FlowSelect({ flow }: { flow: Status[] }) {
         disabled={saving}
         onChange={async (e) => {
           setSaving(true);
-          await action("/admin?flow", { data: { flow: e.target.value as "application" | "sales" } }).catch(() => null);
+          const flowId = e.target.value as keyof typeof DEFAULT_FLOWS;
+          await action("/admin?flow", { data: { flow: flowId } }).catch(() => null);
           setSaving(false);
         }}
       >

@@ -27,6 +27,11 @@ export interface ModuleManifest {
   /** 背骨は常に有効 */
   required?: boolean;
   dependsOn?: string[];
+  /**
+   * このモジュールが前提にする状態の流れ（例：決済は「未入金 → 入金済」を含む流れ）。
+   * プリセットが流れを決めていないときに、構成プログラムが使う
+   */
+  statusFlow?: string[];
   inputs: ModuleInput[];
   /**
    * このモジュールが使う環境変数・秘密値。構成プログラムが app/env.ts にまとめる（すべて optional で宣言され、

@@ -47,7 +47,7 @@ export const actions = {
     if (!result.ok) return c.text(result.error, 409);
   }),
   flow: defineHandler.withValidator({
-    body: z.object({ flow: z.enum(["application", "sales"]) }),
+    body: z.object({ flow: z.enum(["application", "paid_application", "sales"]) }),
   })(async (c, { body }) => {
     c.header("Cache-Control", "private, no-store");
     await db

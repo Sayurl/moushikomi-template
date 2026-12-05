@@ -1,6 +1,6 @@
 import { env } from "void/env";
 import { and, db, eq } from "void/db";
-import { applications } from "../core/schema";
+import { applicationEvents, applications } from "../core/schema";
 import type { ServerModule } from "../server-types";
 import { changeStatus } from "../../status/change";
 import { createCheckoutSession } from "./api";
@@ -67,6 +67,27 @@ export async function markPaymentPaid(sessionId: string, applicationId: number):
   if (application) await changeStatus(application.campaignId, applicationId, "paid", "stripe");
 }
 
+/**
+ * 照合に失敗した入金の通知を、その申込の監査ログに残す（店主が気づけるように。Stripe へは 200 を返すので再送されない）
+ */
+async function recordPaymentMismatch(applicationId: number, code: string): Promise<void> {
+  console.error("[stripe] webhook rejected", code);
+  try {
+    const [exists] = await db.select({ id: applications.id }).from(applications)
+      .where(eq(applications.id, applicationId));
+    if (!exists) return;
+    await db.insert(applicationEvents).values({
+      applicationId,
+      kind: "payment_mismatch",
+      fromValue: null,
+      toValue: code,
+      actor: "stripe",
+    });
+  } catch {
+    console.error("[stripe] mismatch record failed", "STRIPE_MISMATCH_RECORD_FAILED");
+  }
+}
+
 export async function validatePaymentSession(
   sessionId: string,
   applicationId: number,
@@ -75,25 +96,25 @@ export async function validatePaymentSession(
   clientReferenceId: unknown,
 ): Promise<boolean> {
   if (currency !== "jpy") {
-    console.error("[stripe] webhook rejected", "STRIPE_PAYMENT_CURRENCY_MISMATCH");
+    await recordPaymentMismatch(applicationId, "STRIPE_PAYMENT_CURRENCY_MISMATCH");
     return false;
   }
 
   const [payment] = await db.select({ amount: payments.amount }).from(payments)
     .where(and(eq(payments.sessionId, sessionId), eq(payments.applicationId, applicationId)));
   if (!payment) {
-    console.error("[stripe] webhook rejected", "STRIPE_PAYMENT_NOT_FOUND");
+    await recordPaymentMismatch(applicationId, "STRIPE_PAYMENT_NOT_FOUND");
     return false;
   }
   if (amountTotal !== payment.amount) {
-    console.error("[stripe] webhook rejected", "STRIPE_PAYMENT_AMOUNT_MISMATCH");
+    await recordPaymentMismatch(applicationId, "STRIPE_PAYMENT_AMOUNT_MISMATCH");
     return false;
   }
 
   const [application] = await db.select({ receiptCode: applications.receiptCode })
     .from(applications).where(eq(applications.id, applicationId));
   if (!application || clientReferenceId !== application.receiptCode) {
-    console.error("[stripe] webhook rejected", "STRIPE_RECEIPT_MISMATCH");
+    await recordPaymentMismatch(applicationId, "STRIPE_RECEIPT_MISMATCH");
     return false;
   }
   return true;

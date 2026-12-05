@@ -33,6 +33,8 @@ export const STATUS_LABEL: Record<Status, string> = {
 export const DEFAULT_FLOWS = {
   /** イベント・シンプルな申込 */
   application: ["received", "confirmed", "accepted"],
+  /** 決済つきの申込（カード決済などで入金を待つ） */
+  paid_application: ["received", "awaiting_payment", "paid", "accepted"],
   /** 受注販売・直販 */
   sales: ["received", "awaiting_payment", "paid", "in_production", "shipped", "completed"],
 } as const satisfies Record<string, readonly Status[]>;
