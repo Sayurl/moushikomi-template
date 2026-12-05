@@ -18,6 +18,7 @@ export async function changeStatus(
   applicationId: number,
   to: string,
   actor: string,
+  context: { origin?: string } = {},
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const [app] = await db
     .select({ status: applications.status })
@@ -37,7 +38,7 @@ export async function changeStatus(
 
   for (const m of modules) {
     try {
-      await m.onStatusChange?.({ campaignId, applicationId, from: app.status, to });
+      await m.onStatusChange?.({ campaignId, applicationId, from: app.status, to, ...context });
     } catch (error) {
       console.error(`[${m.manifest.id}] onStatusChange failed`, error instanceof Error ? error.name : "UNKNOWN");
     }

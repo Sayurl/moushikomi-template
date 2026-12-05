@@ -42,7 +42,9 @@ export async function acceptApplication(
     return { ok: false, reason: "現在この申込は受け付けていません。" };
   }
 
-  const accepted: AcceptedApplication = { campaignId, applicationId: rows[0].id, receiptCode, email, payload };
+  const accepted: AcceptedApplication = {
+    campaignId, applicationId: rows[0].id, receiptCode, email, payload, origin: submission.origin,
+  };
   for (const m of modules) {
     try {
       await m.afterAccept?.(accepted);

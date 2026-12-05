@@ -7,6 +7,7 @@ import { describeCampaign } from "../../src/accept";
 import { CAMPAIGN_ID, publishedFields } from "../../src/form/revisions";
 import { campaignFlow, changeStatus } from "../../src/status/change";
 import { DEFAULT_FLOWS, STATUSES } from "../../src/status/flow";
+import { modules } from "../../src/composition.generated";
 import { isDenied, requireCapability } from "../../src/staff/authorize";
 
 // 認証（Cloudflare Access）は前段に付ける前提。現状は無認証で一覧を返す。
@@ -28,6 +29,7 @@ export const loader = defineHandler(async (c) => {
     applications: rows,
     fields: await publishedFields(),
     statusFlow: await campaignFlow(CAMPAIGN_ID),
+    enabledModuleIds: modules.map(module => module.manifest.id),
     actor: { kind: actor.kind, name: actor.kind === "user" ? actor.name : null, capabilities: actor.capabilities },
   };
 });
@@ -48,7 +50,9 @@ export const actions = {
     const actor = await requireCapability(c, "applications.updateStatus");
     if (isDenied(actor)) return actor;
     c.header("Cache-Control", "private, no-store");
-    const result = await changeStatus(CAMPAIGN_ID, body.id, body.status, "admin");
+    const result = await changeStatus(CAMPAIGN_ID, body.id, body.status, "admin", {
+      origin: new URL(c.req.url).origin,
+    });
     // Void のクライアントは 4xx の text/plain 本文をそのまま表示に使う
     if (!result.ok) return c.text(result.error, 409);
   }),

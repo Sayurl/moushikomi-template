@@ -19,7 +19,7 @@ export const POST = defineHandler(async (context) => {
   if (isDenied(actor)) return actor;
   if (!enabled()) return new Response("Not found", { status: 404 });
   const form = await context.req.formData();
-  if (form.get("action") === "confirm") return confirmCandidate(form);
+  if (form.get("action") === "confirm") return confirmCandidate(form, new URL(context.req.url).origin);
   const file = form.get("file");
   if (!(file instanceof File)) return resultPage("明細ファイルを選択してください", 400);
   let table: string[][];
@@ -76,7 +76,7 @@ export const POST = defineHandler(async (context) => {
       .where(eq(bankImportRows.rowHash, hash));
     if (duplicate) { skipped++; continue; }
     if (match.kind === "automatic") {
-      if (await applyPayment(match.applicationId, hash, row.amount)) {
+      if (await applyPayment(match.applicationId, hash, row.amount, new URL(context.req.url).origin)) {
         applied++;
       } else {
         candidates.push(candidateForm(
@@ -95,14 +95,18 @@ export const POST = defineHandler(async (context) => {
     `確認候補 ${candidates.length}件、その他 ${otherCount}件。` +
     (skipped ? `反映済みの行と同じ内容の ${skipped}件は飛ばしました。` +
       (columns.balance === null
-        ? "残高の列が無い明細では、同じ日・同じ金額・同じ依頼人名の別の振込も同じ内容として扱われます。" +
-          "別のファイルに分かれた入金が含まれていないか、申込の状態で確かめてください。"
+        ? "残高の列が無い明細では、同じ日・同じ金額・同じ依頼人名の別の振込も" +
+          "同じ内容として扱われます。" +
+          "別のファイルに分かれた入金が含まれていないか、" +
+          "申込の状態で確かめてください。"
         : "")
       : "");
   return resultPage(summary, 200, candidates.join(""));
 });
 
-async function applyPayment(applicationId: number, hash: string, paidAmount: number): Promise<boolean> {
+async function applyPayment(
+  applicationId: number, hash: string, paidAmount: number, origin?: string,
+): Promise<boolean> {
   const [application] = await db.select({ id: applications.id, status: applications.status })
     .from(applications).where(and(
       eq(applications.id, applicationId), eq(applications.campaignId, CAMPAIGN_ID),
@@ -137,7 +141,7 @@ async function applyPayment(applicationId: number, hash: string, paidAmount: num
   }
 
   try {
-    const result = await changeStatus(CAMPAIGN_ID, applicationId, "paid", "bank_import");
+    const result = await changeStatus(CAMPAIGN_ID, applicationId, "paid", "bank_import", { origin });
     if (result.ok) return true;
   } catch {
     // DB の状態変更に失敗した場合も、決済と明細ハッシュを取り消す
@@ -165,7 +169,7 @@ async function rollbackPayment(
   await db.batch([updatePayment, deleteRowHash]);
 }
 
-async function confirmCandidate(form: FormData): Promise<Response> {
+async function confirmCandidate(form: FormData, origin: string): Promise<Response> {
   const applicationId = Number(form.get("applicationId"));
   const amount = Number(form.get("amount"));
   const occurrence = Number(form.get("occurrence"));
@@ -186,7 +190,7 @@ async function confirmCandidate(form: FormData): Promise<Response> {
     return resultPage("申込番号、依頼人名、または申込状態を確認してください", 409);
   }
   const hash = await hashBankRow(row, occurrence);
-  const applied = await applyPayment(applicationId, hash, amount);
+  const applied = await applyPayment(applicationId, hash, amount, origin);
   const message = applied ? "1件を入金済みにしました。" :
     "反映できませんでした。状態と重複を確認してください。";
   return resultPage(message, applied ? 200 : 409);

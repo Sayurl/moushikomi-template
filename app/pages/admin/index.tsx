@@ -4,7 +4,6 @@ import { toJst } from "../../src/admin/csv";
 import type { FormField } from "../../src/form/fields";
 import { DEFAULT_FLOWS, selectableStatuses, STATUS_LABEL, type Status } from "../../src/status/flow";
 import type { Props } from "./index.server";
-import { modules } from "../../src/composition.generated";
 import AdminSignOut from "./AdminSignOut";
 import "../style.css";
 
@@ -15,7 +14,8 @@ const FLOW_CHOICES = [
 ] as const;
 
 /** 管理画面：申込一覧。1申込 = 1行。狭い画面では行がカード状に縦積みになる */
-export default function AdminListPage({ campaign, notes, applications, fields, statusFlow, actor }: Props) {
+export default function AdminListPage({ campaign, notes, applications, fields, statusFlow,
+  enabledModuleIds, actor }: Props) {
   const payloadFields = fields.filter((field: FormField) => field.type !== "email");
   const currentKeys = new Set(payloadFields.map(field => field.key));
   const rowPayloadKeys = applications.flatMap(application => {
@@ -60,10 +60,15 @@ export default function AdminListPage({ campaign, notes, applications, fields, s
         {actor.capabilities.includes("forms.manage") && (
           <a className="button-link" href="/admin/form">フォームの項目を編集</a>
         )}{" "}
-        {modules.some(module => module.manifest.id === "shipping") && actor.capabilities.includes("shipping.manage") && (
+        {enabledModuleIds.includes("shipping") && actor.capabilities.includes("shipping.manage") && (
           <a className="button-link" href="/admin/shipping">配送</a>
         )}{" "}
-        {modules.some(module => module.manifest.id === "bank-transfer") &&
+        {enabledModuleIds.includes("receipt")
+          && actor.capabilities.includes("payments.view")
+          && actor.capabilities.includes("applications.updateStatus") && (
+          <a className="button-link" href="/admin/receipts">領収書・請求書</a>
+        )}{" "}
+        {enabledModuleIds.includes("bank-transfer") &&
           actor.capabilities.includes("payments.view") && actor.capabilities.includes("applications.updateStatus") && (
           <a className="button-link" href="/admin/bank">銀行振込の入金確認</a>
         )}{" "}
