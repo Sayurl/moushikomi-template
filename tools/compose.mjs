@@ -159,10 +159,12 @@ ${entries.map((e) => `  // [${e.module}] ${e.help}\n  ${e.key}: string().optiona
 `;
 }
 
-function schemaSource(manifests) {
+function schemaSource(appDir, manifests) {
+  // テーブルを持たないモジュール（schema.ts が無い）は飛ばす
+  const withSchema = manifests.filter((m) => existsSync(join(appDir, "src/modules", m.id, "schema.ts")));
   return `// このファイルは構成プログラム（tools/compose.mjs）が生成する。手で編集しない。
 // 有効なモジュールのテーブルだけを再エクスポートし、マイグレーションはここから生成される。
-${manifests.map((m) => `export * from "../src/modules/${m.id}/schema";`).join("\n")}
+${withSchema.map((m) => `export * from "../src/modules/${m.id}/schema";`).join("\n")}
 `;
 }
 
@@ -248,7 +250,7 @@ export async function compose({
   writeFileSync(join(appDir, "src/composition.generated.ts"), compositionSource(presetId, manifests));
   writeFileSync(join(appDir, "src/composition.client.generated.ts"), clientCompositionSource(appDir, manifests));
   writeFileSync(join(appDir, "env.ts"), envSource(manifests));
-  writeFileSync(join(appDir, "db/schema.ts"), schemaSource(manifests), { flag: "w" });
+  writeFileSync(join(appDir, "db/schema.ts"), schemaSource(appDir, manifests), { flag: "w" });
   const extraConfig = {};
   for (const m of manifests) Object.assign(extraConfig, m.voidConfig?.(values) ?? {});
   writeFileSync(join(appDir, "void.config.ts"), voidConfigSource(workerName, extraConfig));
@@ -256,7 +258,12 @@ export async function compose({
 
   // 3. マイグレーション。デプロイ済み（void.lock.json がある）なら履歴は書き換えず、差分だけを足す。
   //    まだデプロイしていなければ、入力の変更も含めて最初から組み直す
-  if (fresh) rmSync(join(appDir, "db/migrations"), { recursive: true, force: true });
+  if (fresh) {
+    rmSync(join(appDir, "db/migrations"), { recursive: true, force: true });
+    // 未公開のワークスペースは履歴を作り直すので、試験用のローカル DB も作り直す（旧い履歴と食い違うため）。
+    // リポジトリの app/（--in-place）の開発用 DB には触らない
+    if (!inPlace) rmSync(join(appDir, ".void/v3/d1"), { recursive: true, force: true });
+  }
   const before = new Set(listMigrations(appDir));
   // マイグレーションはファイル名の時刻（UTC・秒単位）順に適用される。直前のものと同じ秒に作ると、
   // 名前の後半（ランダムな語）で順序が決まって逆転しうるので、次の秒まで待つ
