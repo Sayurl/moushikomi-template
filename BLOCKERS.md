@@ -1,39 +1,31 @@
 # BLOCKERS
 
-第1ブロックのローカル完成（フォーム → D1 → 管理画面）は詰まりなく通った。以下は**ローカルの範囲では止まらなかったが、プロダクトの大前提（Deploy to Cloudflare で clone・手編集なしに導入できる）に対して未解決のまま残っている食い違い**。本番デプロイは今回の範囲外なので、解決は試みず記録して止めている。
+## 1. Deploy to Cloudflare ボタンでの導入（構成は整えた／本番での成立は未検証）
 
-## 1. Deploy to Cloudflare ボタンと Void の設定・マイグレーションの持ち方が噛み合わない（未検証・要判断）
+### 経緯
 
-### 観測（2026-12-05、void 1.13.1）
+第1ブロックの初回報告では、これを「Void の設定・マイグレーションの持ち方がボタンと噛み合わない」という Void 起点の問題として書いた。この切り分けは軸が逆だった。
+主役は配布パッケージであり、デプロイ設定の保持・マイグレーション・デプロイの流れは**パッケージ自身が最初から持つべき構成要素**で、Void はその中でアプリのビルドと SQL 生成を担う道具の一つにすぎない（2026-12-05、オーナー判断）。
+したがって「Void に機能が無いから詰まる」ではなく、「パッケージが必要とするものと、Void が担う範囲の境界をどこに引くか」の問題として扱い直した。境界の詳細は [CONTRIBUTION_NOTES.md](CONTRIBUTION_NOTES.md)。
 
-- `vite build` の生成物 `dist/ssr/wrangler.json` は D1 を `{"binding":"DB","database_name":"default","database_id":"local"}` で出す。`migrations_dir` は出ない
-- Void の方針：生成した Cloudflare 設定（`.void-wrangler.jsonc`、`.cloudflare/`）は Git に入れない（`node_modules/void/docs/integrations/cloudflare.md`）。リソースの用意とマイグレーション適用は `void deploy` が担う（ブラウザでのサインインが前提）
-- Cloudflare の Deploy ボタン（https://developers.cloudflare.com/workers/platform/deploy-buttons/ を読んだ範囲）：
-  - **リポジトリにある** Wrangler 設定ファイルを読んで必要なリソースを判断し、D1 などを自動で用意して、作った ID を設定に書き戻す
-  - deploy コマンドは既定で `npx wrangler deploy`。package.json の `deploy` スクリプトがあればそれを初期値にする（利用者が変更可）
-  - D1 マイグレーションは自動では流れない。deploy スクリプトの中で `wrangler d1 migrations apply <BINDING> --remote` を走らせる例が載っている
-  - ビルド時にだけ生成される（コミットされない）wrangler 設定を扱えるかは、ページに書かれていない
+### 解消したこと（ローカルで確認済み）
 
-### 食い違い
+- リポジトリ直下を配布単位にした：コミット済みの `wrangler.jsonc`（デプロイ設定の正）と、`npm run build` / `npm run deploy`
+- Void アプリは `app/` に置いた。Cloudflare Vite プラグイン 2.0 が Vite のルートにある wrangler 設定を拒否するため、Vite のルートと配布単位のルートを分けた
+- マイグレーションの正は `app/db/migrations/*.sql`。デプロイ先の DB への適用は wrangler だけ（`d1_migrations`）。Void の適用器はローカル開発の使い捨て DB にだけ使う
+- Void のビルド結果が必要とするバインディングと `wrangler.jsonc` の食い違いは、ビルドの最後で検出して止める
+- まっさらな clone から `npm ci` → `npm run build` → `wrangler deploy --dry-run` → `wrangler d1 migrations apply DB --local` → `wrangler dev` でフォーム送信 → D1 保存 → 管理画面表示まで通った（REPORT.md）
 
-| | Deploy ボタンが期待するもの | Void の現状 |
-|---|---|---|
-| リソース宣言 | リポジトリにコミットされた wrangler 設定 | import から推論し、ビルド時に生成。Git に入れない方針 |
-| D1 の ID | ボタン側で用意して設定に書き戻す | `void deploy` が用意して `void.lock.json` に記録 |
-| マイグレーション | deploy スクリプトで wrangler に流させる | `void deploy` が `db/migrations/` を `_void_migrations` 表で管理しながら適用 |
-| 認証 | ボタンの画面で Cloudflare に接続 | `void deploy` がブラウザでサインイン（または `CLOUDFLARE_API_TOKEN`） |
+### 残っていること（Cloudflare アカウントでの認証が要るため、ここで止めている）
 
-### 切り分け（暫定）
-
-- **Void の未完成か**：Void には「自分の Cloudflare アカウントへ `void deploy`」と「Void Platform」の2経路しかなく、Deploy ボタン（Workers Builds 経由）向けの出力は文書に無い。この点は Void 側の未対応と見るのが妥当
-- **自分の設計ミスか**：「Deploy ボタンに乗せる」という導入形を Void のリソース推論と同時に満たせるかを、着手前に確かめていなかった。SPEC の「Cloudflare の Deploy ボタン／Void のリソース推論でバインディングを自動生成」は、両者が一つの流れで成立する前提で書かれているが、現物を見る限りそれは自明ではない
-
-### 試していないこと（次に確かめる候補）
-
-1. ボタンの deploy コマンドを `npx void deploy --platform cloudflare` にする。Workers Builds の環境で `CLOUDFLARE_API_TOKEN` が使えるか、Void が非対話で動くかは未確認
-2. `void build` 後の `dist/ssr/wrangler.json` 相当をリポジトリ直下に置く形（Void の方針に反する。マイグレーション管理表 `_void_migrations` と wrangler の `d1_migrations` が二重になる）
-3. Void に Deploy ボタン向けの出力を足す提案（コントリビューションの種）
+| 未検証の点 | なぜローカルで確かめられないか |
+|---|---|
+| ボタンが `database_id` の無い `d1_databases` から D1 を用意し、ID を `wrangler.jsonc` に書き戻すか | ボタンの資料にはそう読める記述があるが、ID 省略時の挙動は明記されていない。実アカウントでボタンを押す必要がある |
+| ボタンが build / deploy の初期値として `npm run build` / `npm run deploy` を拾うか | Workers Builds の画面でしか見えない |
+| Workers Builds が `.node-version`（24.22）を読むか | 同上。読まなければ `postinstall`（`void prepare`）で止まる。その場合はビルド環境変数 `NODE_VERSION` で指定する案内が要る |
+| `wrangler deploy` と `migrations apply --remote` の間の短い時間、テーブルが無い状態でフォームが開かれる | 初回だけの窓。実害の大きさは本番で見る |
+| ボタンを置く README のリンク先 | 公開リポジトリの URL がまだ無い（リモート未設定） |
 
 ### 判断が要ること
 
-導入形の大前提に関わるので、どの経路で進めるかは第2ブロックの前に決める必要がある。
+なし（進め方はオーナー判断で確定済み）。次は Cloudflare アカウントでボタンを実際に押す検証で、これは人の認証が要る。
