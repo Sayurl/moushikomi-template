@@ -24,6 +24,10 @@ function formatDeadline(utc: string) {
 
 const capacity: ServerModule = {
   manifest,
+  async copyCampaignSettings(fromId, toId) {
+    const [settings] = await db.select().from(campaignLimits).where(eq(campaignLimits.campaignId, fromId));
+    if (settings) await db.insert(campaignLimits).values({ ...settings, campaignId: toId });
+  },
   acceptGuards: (campaignId) => [
     sql`(select count(*) from applications where campaign_id = ${campaignId})
         < coalesce((select capacity from campaign_limits where campaign_id = ${campaignId}), 9223372036854775807)`,

@@ -25,7 +25,7 @@ const confirmMail: ServerModule = {
       if (!campaign) return;
 
       const replyTo = settings?.replyTo || undefined;
-      const details = (await publishedFields())
+      const details = (await publishedFields(campaignId))
         .filter((field) => field.type !== "email")
         .map((field) => `${field.label}：${payload[field.key] ?? ""}`);
       const notices = (await Promise.all(modules.map((module) =>

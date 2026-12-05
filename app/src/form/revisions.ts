@@ -2,7 +2,6 @@ import { DEFAULT_FIELDS, type FormField } from "./fields";
 import { db, eq, and, desc } from "void/db";
 import { formRevisions } from "../modules/core/schema";
 
-export const CAMPAIGN_ID = "default";
 
 export function normalizedFields(fields: FormField[]) {
   return JSON.stringify(fields);
@@ -16,11 +15,11 @@ export async function fieldsHash(fields: FormField[]) {
     .join("");
 }
 
-export async function publishedFields(): Promise<FormField[]> {
+export async function publishedFields(campaignId: string): Promise<FormField[]> {
   const [row] = await db.select()
     .from(formRevisions)
     .where(and(
-      eq(formRevisions.campaignId, CAMPAIGN_ID),
+      eq(formRevisions.campaignId, campaignId),
       eq(formRevisions.status, "published"),
     ))
     .orderBy(desc(formRevisions.id))

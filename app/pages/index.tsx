@@ -4,7 +4,7 @@ import { FormRenderer } from "../src/form/FormRenderer";
 import type { Props } from "./index.server";
 import "./style.css";
 
-export default function ApplicationFormPage({ campaign, notes, moduleConfig, fields, buyer }: Props) {
+export default function ApplicationFormPage({ campaign, openCampaigns, notes, moduleConfig, fields, buyer }: Props) {
   const extraFields = clientModules.flatMap(module => module.extraFields ?? []);
   const initialValues = Object.fromEntries([
     ...fields.map(field => [field.key, ""]),
@@ -12,11 +12,15 @@ export default function ApplicationFormPage({ campaign, notes, moduleConfig, fie
   ]) as Record<string, string>;
   const form = useForm("/", initialValues as never, { throwOnError: false });
   const setExtra = (key: string, value: string) => (form.setData as (k: string, v: string) => void)(key, value);
-  if (!campaign || campaign.status !== "open") {
+  if (!campaign) {
     return (
       <main className="page">
-        <h1>{campaign?.name ?? "申込フォーム"}</h1>
-        <p className="notice">現在この申込は受け付けていません。</p>
+        <h1>申込</h1>
+        {openCampaigns.length > 1
+          ? <ul>{openCampaigns.map(item => <li key={item.id}>
+            <a href={`/c/${encodeURIComponent(item.id)}`}>{item.name}</a>
+          </li>)}</ul>
+          : <p className="notice">現在受け付けているものはありません。</p>}
       </main>
     );
   }

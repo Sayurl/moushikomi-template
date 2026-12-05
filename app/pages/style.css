@@ -11,6 +11,12 @@
 .receipt-admin-page form { display: grid; gap: .9rem; }
 .receipt-admin-page form > label { display: grid; gap: .35rem; }
 .receipt-admin-page select { min-height: 2.7rem; font: inherit; }
+.campaign-form { display: grid; gap: .9rem; max-width: 100%; }
+.campaign-form > label, .campaign-switcher { display: grid; gap: .35rem; }
+.campaign-form input, .campaign-form select, .campaign-switcher select {
+  box-sizing: border-box; width: 100%; max-width: 100%; min-height: 2.7rem; font: inherit;
+}
+.campaign-form input[type="number"] { width: 100%; }
 .button-row { display: flex; gap: .75rem; flex-wrap: wrap; }
 .inline-form { display: inline-flex !important; margin-left: .5rem; }
 :root {

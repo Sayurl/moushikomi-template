@@ -6,9 +6,10 @@ const PREVIEW_THEMES = ["light", "dark"] as const;
 interface Props {
   hash: string;
   checked: LayoutVariant[];
+  campaignId: string;
 }
 
-export function FormPreviewGrid({ hash, checked }: Props) {
+export function FormPreviewGrid({ hash, checked, campaignId }: Props) {
   return (
     <div className="preview-grid">
       {PREVIEW_WIDTHS.flatMap(width => PREVIEW_THEMES.map(theme => (
@@ -17,6 +18,7 @@ export function FormPreviewGrid({ hash, checked }: Props) {
           width={width}
           theme={theme}
           hash={hash}
+          campaignId={campaignId}
           result={findVariant(checked, width, theme)}
         />
       )))}
@@ -24,11 +26,12 @@ export function FormPreviewGrid({ hash, checked }: Props) {
   );
 }
 
-function PreviewCard({ width, theme, hash, result }: {
+function PreviewCard({ width, theme, hash, result, campaignId }: {
   width: number;
   theme: "light" | "dark";
   hash: string;
   result?: LayoutVariant;
+  campaignId: string;
 }) {
   const desktop = width === 1280;
   const themeLabel = theme === "light" ? "ライト" : "ダーク";
@@ -44,7 +47,7 @@ function PreviewCard({ width, theme, hash, result }: {
           data-theme={theme}
           width={width}
           height={desktop ? 900 : 560}
-          src={buildPreviewUrl(width, theme, hash)}
+          src={buildPreviewUrl(width, theme, hash, campaignId)}
         />
       </div>
       {result && <ProblemList problems={result.problems} />}
@@ -65,7 +68,7 @@ function findVariant(
   return variants.find(variant => variant.width === width && variant.theme === theme);
 }
 
-function buildPreviewUrl(width: number, theme: "light" | "dark", hash: string): string {
+function buildPreviewUrl(width: number, theme: "light" | "dark", hash: string, campaignId: string): string {
   const version = hash ? `&key=${encodeURIComponent(hash)}` : "";
-  return `/admin/form/preview?theme=${theme}&width=${width}&check=1${version}`;
+  return `/admin/form/preview?theme=${theme}&width=${width}&check=1&c=${encodeURIComponent(campaignId)}${version}`;
 }

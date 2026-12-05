@@ -109,7 +109,7 @@ async function snapshotFor(applicationId: number, documentType: "receipt" | "inv
   }
 
   const payload = (application.payload ?? {}) as Record<string, string>;
-  const fields = await publishedFields();
+  const fields = await publishedFields(application.campaignId);
   const line: ReceiptLine = {
     description: settings.itemName,
     amountYen,
@@ -217,6 +217,10 @@ export async function recentReceipts(limit = 100) {
 
 const receipt: ServerModule = {
   manifest,
+  async copyCampaignSettings(fromId, toId) {
+    const [settings] = await db.select().from(receiptSettings).where(eq(receiptSettings.campaignId, fromId));
+    if (settings) await db.insert(receiptSettings).values({ ...settings, campaignId: toId });
+  },
   async afterAccept({ applicationId, origin }) {
     try {
       const issued = await issueInvoice(applicationId);

@@ -7,6 +7,11 @@ import { manifest } from "./manifest";
 
 const bankTransfer: ServerModule = {
   manifest,
+  async copyCampaignSettings(fromId, toId) {
+    const [settings] = await db.select().from(bankTransferSettings)
+      .where(eq(bankTransferSettings.campaignId, fromId));
+    if (settings) await db.insert(bankTransferSettings).values({ ...settings, campaignId: toId });
+  },
   async afterAccept({ campaignId, applicationId }) {
     const [campaign] = await db.select({ priceYen: campaigns.priceYen }).from(campaigns)
       .where(eq(campaigns.id, campaignId));

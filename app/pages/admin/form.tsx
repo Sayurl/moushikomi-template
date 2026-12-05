@@ -21,7 +21,8 @@ interface EditableField {
   field: FormField;
 }
 
-export default function FormEditor({ fields: initialFields }: Props) {
+export default function FormEditor({ fields: initialFields, campaignId }: Props) {
+  const campaignQuery = `?c=${encodeURIComponent(campaignId)}`;
   const nextFieldId = useRef(initialFields.length);
   const [fieldRows, setFieldRows] = useState<EditableField[]>(() => {
     return initialFields.map((field, index) => ({
@@ -82,7 +83,7 @@ export default function FormEditor({ fields: initialFields }: Props) {
     setErrors([]);
     setSaving(true);
     try {
-      const response = await fetch("/admin/form", {
+      const response = await fetch(`/admin/form${campaignQuery}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ operation: "save", fields }),
@@ -158,7 +159,7 @@ export default function FormEditor({ fields: initialFields }: Props) {
       checkedAt: new Date().toISOString(),
       variants,
     };
-    const response = await fetch("/admin/form", {
+    const response = await fetch(`/admin/form${campaignQuery}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ operation: "check", result }),
@@ -179,7 +180,7 @@ export default function FormEditor({ fields: initialFields }: Props) {
   async function publishDraft() {
     setPublishing(true);
     try {
-      const response = await fetch("/admin/form", {
+      const response = await fetch(`/admin/form${campaignQuery}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ operation: "publish" }),
@@ -202,7 +203,7 @@ export default function FormEditor({ fields: initialFields }: Props) {
 
   return (
     <main className="page page-wide form-editor">
-      <p><a href="/admin">申込一覧へ戻る</a></p>
+      <p><a href={`/admin${campaignQuery}`}>申込一覧へ戻る</a></p>
       <h1>フォームの項目を編集</h1>
       <p className="lead">
         項目を編集して保存し、4つのプレビューで表示チェックを行ってから
@@ -240,7 +241,7 @@ export default function FormEditor({ fields: initialFields }: Props) {
 
       {message && <p role="status" className="notice">{message}</p>}
       <h2>プレビュー</h2>
-      <FormPreviewGrid hash={hash} checked={checked} />
+      <FormPreviewGrid hash={hash} checked={checked} campaignId={campaignId} />
     </main>
   );
 }
@@ -284,7 +285,9 @@ function reloadPreviewFrame(
   width: number,
   theme: "light" | "dark",
 ): Promise<void> {
-  const src = `/admin/form/preview?theme=${theme}&width=${width}&check=1&t=${Date.now()}`;
+  const campaignId = new URL(window.location.href).searchParams.get("c") ?? "default";
+  const query = new URLSearchParams({ theme, width: String(width), check: "1", c: campaignId, t: String(Date.now()) });
+  const src = `/admin/form/preview?${query}`;
 
   return new Promise((resolve, reject) => {
     const timeout = window.setTimeout(() => {

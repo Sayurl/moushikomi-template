@@ -3,6 +3,7 @@ import { applications, campaigns, mailSettings, shipments } from "../core/schema
 import { sendMail, MAIL_PROVIDERS, type MailProviderId } from "../../mail";
 import type { ServerModule } from "../server-types";
 import { manifest } from "./manifest";
+import { shippingSettings } from "./schema";
 
 const TRACKING: Record<string, { name: string; url: string }> = {
   yamato: { name: "ヤマト運輸", url: "https://toi.kuronekoyamato.co.jp/cgi-bin/tneko" },
@@ -48,6 +49,10 @@ export async function notifyIssuedShipments(campaignId: string, applicationId: n
 
 const shipping: ServerModule = {
   manifest,
+  async copyCampaignSettings(fromId, toId) {
+    const [settings] = await db.select().from(shippingSettings).where(eq(shippingSettings.campaignId, fromId));
+    if (settings) await db.insert(shippingSettings).values({ ...settings, campaignId: toId });
+  },
   async onStatusChange({ campaignId, applicationId, to }) {
     if (to === "shipped") await notifyIssuedShipments(campaignId, applicationId);
   },

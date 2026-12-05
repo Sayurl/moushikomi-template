@@ -2,8 +2,9 @@ import { formRevisions } from "@schema";
 import { defineHandler } from "void";
 import { and, db, eq } from "void/db";
 import { validateFields, type FormField } from "../../src/form/fields";
-import { CAMPAIGN_ID, fieldsHash } from "../../src/form/revisions";
+import { fieldsHash } from "../../src/form/revisions";
 import { isDenied, requireCapability } from "../../src/staff/authorize";
+import { campaignForRequest } from "../../src/campaigns";
 
 const responseHeaders = {
   "Content-Type": "application/json; charset=utf-8",
@@ -33,20 +34,22 @@ interface CheckResult {
 export const POST = defineHandler(async context => {
   const actor = await requireCapability(context, "forms.manage");
   if (isDenied(actor)) return actor;
+  const campaign = await campaignForRequest(context);
+  if (!campaign) return new Response("Not found", { status: 404 });
   const body = await context.req.json().catch(() => null);
-  if (body?.operation === "save") return saveDraft(body.fields);
-  if (body?.operation === "check") return saveCheckResult(body.result);
-  if (body?.operation === "publish") return publishDraft();
+  if (body?.operation === "save") return saveDraft(campaign.id, body.fields);
+  if (body?.operation === "check") return saveCheckResult(campaign.id, body.result);
+  if (body?.operation === "publish") return publishDraft(campaign.id);
   return jsonResponse({ error: "操作が正しくありません。" }, 400);
 });
 
-async function saveDraft(rawFields: unknown): Promise<Response> {
+async function saveDraft(campaignId: string, rawFields: unknown): Promise<Response> {
   const validation = validateFields(rawFields);
   if (!validation.ok) return jsonResponse({ errors: validation.errors }, 400);
 
   const fields = rawFields as FormField[];
   const hash = await fieldsHash(fields);
-  const draft = await findRevision("draft");
+  const draft = await findRevision(campaignId, "draft");
 
   if (draft) {
     await db.update(formRevisions)
@@ -54,7 +57,7 @@ async function saveDraft(rawFields: unknown): Promise<Response> {
       .where(eq(formRevisions.id, draft.id));
   } else {
     await db.insert(formRevisions).values({
-      campaignId: CAMPAIGN_ID,
+      campaignId,
       status: "draft",
       fields: JSON.stringify(fields),
       contentHash: hash,
@@ -65,8 +68,8 @@ async function saveDraft(rawFields: unknown): Promise<Response> {
   return jsonResponse({ ok: true, hash });
 }
 
-async function saveCheckResult(rawResult: unknown): Promise<Response> {
-  const draft = await findRevision("draft");
+async function saveCheckResult(campaignId: string, rawResult: unknown): Promise<Response> {
+  const draft = await findRevision(campaignId, "draft");
   const result = rawResult as CheckResult | null;
   if (!draft || result?.hash !== draft.contentHash || !hasFourVariants(result)) {
     return jsonResponse({
@@ -84,8 +87,8 @@ async function saveCheckResult(rawResult: unknown): Promise<Response> {
   return jsonResponse({ ok: true });
 }
 
-async function publishDraft(): Promise<Response> {
-  const draft = await findRevision("draft");
+async function publishDraft(campaignId: string): Promise<Response> {
+  const draft = await findRevision(campaignId, "draft");
   const result = parseCheckResult(draft?.checkResult);
   if (!draft || !isPublishable(draft.contentHash, result)) {
     return jsonResponse({
@@ -97,7 +100,7 @@ async function publishDraft(): Promise<Response> {
     db.update(formRevisions)
       .set({ status: "retired" })
       .where(and(
-        eq(formRevisions.campaignId, CAMPAIGN_ID),
+        eq(formRevisions.campaignId, campaignId),
         eq(formRevisions.status, "published"),
       )),
     db.update(formRevisions)
@@ -112,11 +115,11 @@ async function publishDraft(): Promise<Response> {
   return jsonResponse({ ok: true });
 }
 
-async function findRevision(status: "draft" | "published") {
+async function findRevision(campaignId: string, status: "draft" | "published") {
   const [revision] = await db.select()
     .from(formRevisions)
     .where(and(
-      eq(formRevisions.campaignId, CAMPAIGN_ID),
+      eq(formRevisions.campaignId, campaignId),
       eq(formRevisions.status, status),
     ))
     .limit(1);
