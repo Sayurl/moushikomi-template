@@ -220,6 +220,16 @@ export async function compose({
   const appDir = inPlace ? TEMPLATE_APP : join(workspace, "app");
   const instanceFile = join(workspace, inPlace ? "app/instance.json" : "instance.json");
   const previous = existsSync(instanceFile) ? JSON.parse(readFileSync(instanceFile, "utf8")) : null;
+  const deployed = !inPlace && existsSync(join(appDir, "void.lock.json"));
+  const fresh = !deployed;
+  if (deployed) {
+    // 公開済みの店舗から機能を外すと、そのテーブル（＝申込や設定のデータ）を消すマイグレーションになる。
+    // 取り返しがつかないので、構成プログラムでは受け付けない
+    const removed = (previous?.modules ?? []).filter((id) => !manifests.some((m) => m.id === id));
+    if (removed.length > 0) {
+      throw new Error(`公開済みの申込フォームから機能を外すことはできません（データが消えるため）：${removed.join(", ")}`);
+    }
+  }
 
   // 1. コードを写す（ワークスペース固有の状態 = db/migrations, void.lock.json, .void は残す）
   if (!inPlace) {
@@ -246,8 +256,6 @@ export async function compose({
 
   // 3. マイグレーション。デプロイ済み（void.lock.json がある）なら履歴は書き換えず、差分だけを足す。
   //    まだデプロイしていなければ、入力の変更も含めて最初から組み直す
-  const deployed = !inPlace && existsSync(join(appDir, "void.lock.json"));
-  const fresh = !deployed;
   if (fresh) rmSync(join(appDir, "db/migrations"), { recursive: true, force: true });
   const before = new Set(listMigrations(appDir));
   // マイグレーションはファイル名の時刻（UTC・秒単位）順に適用される。直前のものと同じ秒に作ると、
