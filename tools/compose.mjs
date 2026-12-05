@@ -157,6 +157,24 @@ export const clientModules: ClientModule[] = [${withClient.map((m) => ident(m.id
 `;
 }
 
+function cronSource(manifest) {
+  if (manifest.cron === "reminder") {
+    return `// このファイルは構成プログラム（tools/compose.mjs）が生成する。手で編集しない。\nimport handler from "../src/modules/reminder/cron";\n\nexport const cron = "0 0 * * *";\nexport default handler;\n`;
+  }
+  throw new Error(`定期実行ジョブの生成方法がありません：${manifest.id}`);
+}
+
+function writeCronSources(appDir, manifests) {
+  const cronManifests = manifests.filter((m) => m.cron);
+  const dir = join(appDir, "crons");
+  rmSync(dir, { recursive: true, force: true });
+  if (cronManifests.length === 0) return;
+  mkdirSync(dir, { recursive: true });
+  for (const manifest of cronManifests) {
+    writeFileSync(join(dir, `${manifest.cron}.ts`), cronSource(manifest));
+  }
+}
+
 function envSource(manifests) {
   const entries = manifests.flatMap((m) => (m.env ?? []).map((e) => ({ ...e, module: m.id })));
   return `// このファイルは構成プログラム（tools/compose.mjs）が生成する。手で編集しない。
@@ -283,6 +301,7 @@ export async function compose({
 
   // 2. 構成を書く
   mkdirSync(join(appDir, "db"), { recursive: true });
+  writeCronSources(appDir, manifests);
   writeFileSync(join(appDir, "src/composition.generated.ts"), compositionSource(presetId, manifests));
   writeFileSync(join(appDir, "src/composition.client.generated.ts"), clientCompositionSource(appDir, manifests));
   writeFileSync(join(appDir, "env.ts"), envSource(manifests));

@@ -27,6 +27,8 @@ export interface ModuleManifest {
   /** 背骨は常に有効 */
   required?: boolean;
   dependsOn?: string[];
+  /** このモジュールが使う定期実行ジョブの識別子。構成時に crons/ へ出力する */
+  cron?: string;
   /**
    * このモジュールが前提にする状態の流れ（例：決済は「未入金 → 入金済」を含む流れ）。
    * プリセットが流れを決めていないときに、構成プログラムが使う
