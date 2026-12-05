@@ -21,10 +21,11 @@ export async function changeStatus(
   context: { origin?: string } = {},
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const [app] = await db
-    .select({ status: applications.status })
+    .select({ status: applications.status, campaignId: applications.campaignId })
     .from(applications)
-    .where(and(eq(applications.id, applicationId), eq(applications.campaignId, campaignId)));
+    .where(eq(applications.id, applicationId));
   if (!app) return { ok: false, error: "申込が見つかりません" };
+  campaignId = app.campaignId;
   const allowed = canTransition(await campaignFlow(campaignId), app.status, to);
   if (!allowed.ok) return allowed;
 

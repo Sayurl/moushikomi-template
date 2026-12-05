@@ -16,7 +16,9 @@ const FLOW_CHOICES = [
 /** 管理画面：申込一覧。1申込 = 1行。狭い画面では行がカード状に縦積みになる */
 export default function AdminListPage({
   campaign, notes, applications, fields, statusFlow, enabledModuleIds, actor, buyerMode, buyersEnabled,
+  campaignId, campaigns,
 }: Props) {
+  const query = `?c=${encodeURIComponent(campaignId)}`;
   const payloadFields = fields.filter((field: FormField) => field.type !== "email");
   const currentKeys = new Set(payloadFields.map(field => field.key));
   const rowPayloadKeys = applications.flatMap(application => {
@@ -38,6 +40,15 @@ export default function AdminListPage({
   return (
     <main className="page page-wide">
       <h1>申込一覧</h1>
+      <label className="campaign-switcher">キャンペーン
+        <select aria-label="キャンペーン" value={campaignId}
+          onChange={event => { window.location.href = `/admin?c=${encodeURIComponent(event.target.value)}`; }}>
+          {campaigns.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+      </label>
+      {actor.capabilities.includes("settings.manage") && (
+        <p><a className="button-link" href={`/admin/campaigns${query}`}>キャンペーン管理</a></p>
+      )}
       <p className="lead">
         {actor.kind === "user"
           ? `${actor.name} でログイン中`
@@ -59,22 +70,22 @@ export default function AdminListPage({
       )}
       <p>
         {actor.capabilities.includes("forms.manage") && (
-          <a className="button-link" href="/admin/form">フォームの項目を編集</a>
+          <a className="button-link" href={`/admin/form${query}`}>フォームの項目を編集</a>
         )}{" "}
         {enabledModuleIds.includes("shipping") && actor.capabilities.includes("shipping.manage") && (
-          <a className="button-link" href="/admin/shipping">配送</a>
+          <a className="button-link" href={`/admin/shipping${query}`}>配送</a>
         )}{" "}
         {enabledModuleIds.includes("receipt")
           && actor.capabilities.includes("payments.view")
           && actor.capabilities.includes("applications.updateStatus") && (
-          <a className="button-link" href="/admin/receipts">領収書・請求書</a>
+          <a className="button-link" href={`/admin/receipts${query}`}>領収書・請求書</a>
         )}{" "}
         {enabledModuleIds.includes("bank-transfer") &&
           actor.capabilities.includes("payments.view") && actor.capabilities.includes("applications.updateStatus") && (
-          <a className="button-link" href="/admin/bank">銀行振込の入金確認</a>
+          <a className="button-link" href={`/admin/bank${query}`}>銀行振込の入金確認</a>
         )}{" "}
         {actor.capabilities.includes("applications.export") && (
-          <a className="button-link" href="/admin/export" download>CSV で書き出す</a>
+          <a className="button-link" href={`/admin/export${query}`} download>CSV で書き出す</a>
         )}{" "}
         {actor.capabilities.includes("users.manage") && (
           <a className="button-link" href="/admin/users">内部ユーザー</a>
@@ -84,8 +95,10 @@ export default function AdminListPage({
         )}{" "}
         {actor.kind === "user" && <a className="button-link" href="/admin/account/2fa">2段階認証</a>}
       </p>
-      {actor.capabilities.includes("settings.manage") && <FlowSelect flow={statusFlow} />}
-      {buyersEnabled && actor.capabilities.includes("settings.manage") && <BuyerModeSelect mode={buyerMode} />}
+      {actor.capabilities.includes("settings.manage") && <FlowSelect flow={statusFlow} campaignId={campaignId} />}
+      {buyersEnabled && actor.capabilities.includes("settings.manage") && (
+        <BuyerModeSelect mode={buyerMode} campaignId={campaignId} />
+      )}
       {applications.length === 0 ? (
         <p className="notice">まだ申込はありません。</p>
       ) : (
@@ -111,7 +124,7 @@ export default function AdminListPage({
                 <td data-label="受付日時">{toJst(a.createdAt)}</td>
                 <td data-label="状態">
                   {actor.capabilities.includes("applications.updateStatus")
-                    ? <StatusSelect id={a.id} status={a.status} flow={statusFlow} />
+                    ? <StatusSelect id={a.id} status={a.status} flow={statusFlow} campaignId={campaignId} />
                     : STATUS_LABEL[a.status as Status] ?? a.status}
                 </td>
                 {buyersEnabled && <td data-label="申込者">{a.buyerLinked ? "会員" : "ゲスト"}</td>}
@@ -130,7 +143,9 @@ export default function AdminListPage({
   );
 }
 
-function StatusSelect({ id, status, flow }: { id: number; status: string; flow: Status[] }) {
+function StatusSelect({ id, status, flow, campaignId }: {
+  id: number; status: string; flow: Status[]; campaignId: string;
+}) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
@@ -142,8 +157,8 @@ function StatusSelect({ id, status, flow }: { id: number; status: string; flow: 
         onChange={async (e) => {
           setSaving(true);
           setError(null);
-          const result = await action("/admin?status", {
-            data: { id, status: e.target.value as Status },
+          const result = await action(`/admin?status&c=${encodeURIComponent(campaignId)}` as never, {
+            params: {}, data: { id, status: e.target.value as Status },
           }).catch(() => ({ ok: false as const, error: null }));
           setSaving(false);
           if (!result.ok) {
@@ -163,7 +178,7 @@ function StatusSelect({ id, status, flow }: { id: number; status: string; flow: 
   );
 }
 
-function BuyerModeSelect({ mode }: { mode: "guest" | "required" }) {
+function BuyerModeSelect({ mode, campaignId }: { mode: "guest" | "required"; campaignId: string }) {
   const [value, setValue] = useState(mode);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -172,7 +187,7 @@ function BuyerModeSelect({ mode }: { mode: "guest" | "required" }) {
       const next = event.target.value as "guest" | "required";
       setSaving(true); setError("");
       try {
-        const response = await fetch("/admin/buyers-settings", {
+        const response = await fetch(`/admin/buyers-settings?c=${encodeURIComponent(campaignId)}`, {
           method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ mode: next }),
         });
@@ -187,7 +202,7 @@ function BuyerModeSelect({ mode }: { mode: "guest" | "required" }) {
 }
 
 /** キャンペーンで使う状態の流れを選ぶ（使わない状態は一覧の選択肢から消える） */
-function FlowSelect({ flow }: { flow: Status[] }) {
+function FlowSelect({ flow, campaignId }: { flow: Status[]; campaignId: string }) {
   const current =
     (Object.keys(DEFAULT_FLOWS) as (keyof typeof DEFAULT_FLOWS)[]).find(
       (id) => JSON.stringify(flow) === JSON.stringify(DEFAULT_FLOWS[id]),
@@ -202,7 +217,9 @@ function FlowSelect({ flow }: { flow: Status[] }) {
         onChange={async (e) => {
           setSaving(true);
           const flowId = e.target.value as keyof typeof DEFAULT_FLOWS;
-          await action("/admin?flow", { data: { flow: flowId } }).catch(() => null);
+          await action(`/admin?flow&c=${encodeURIComponent(campaignId)}` as never, {
+            params: {}, data: { flow: flowId },
+          }).catch(() => null);
           setSaving(false);
         }}
       >

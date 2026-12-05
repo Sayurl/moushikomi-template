@@ -7,6 +7,7 @@ export interface PendingReference {
   status: string;
   carrier: string;
   shipmentStatus?: string;
+  campaignName?: string;
 }
 
 export type Reconciliation =
@@ -27,7 +28,7 @@ export function reconcileTrackingRows(rows: TrackingRow[], pending: PendingRefer
       return {
         ok: false,
         row,
-        reason: "このキャンペーンの申込または送り状番号の未発行データがありません",
+        reason: "申込または送り状番号の未発行データがありません",
       };
     }
     // 発送済の申込でも、未発行（pending）の出荷が残っていれば分割発送の2回目以降として受け付ける

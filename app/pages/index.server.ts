@@ -3,29 +3,34 @@ import { defineHandler, defineHead } from "void";
 import type { InferProps } from "void";
 import { db, eq } from "void/db";
 import { acceptApplication, describeCampaign, publicModuleConfig } from "../src/accept";
-import { CAMPAIGN_ID, publishedFields } from "../src/form/revisions";
+import { publishedFields } from "../src/form/revisions";
 import { buildSchema } from "../src/form/fields";
 import { modules } from "../src/composition.generated";
+import { publicCampaignChoice } from "../src/campaign-policy";
 
 export type Props = InferProps<typeof loader>;
 
 export const loader = defineHandler(async () => {
-  const [campaign] = await db.select().from(campaigns).where(eq(campaigns.id, CAMPAIGN_ID));
+  const openCampaigns = await db.select().from(campaigns).where(eq(campaigns.status, "open"));
+  const choice = publicCampaignChoice(openCampaigns);
+  const campaign = choice.kind === "single" ? openCampaigns[0] : null;
   if (!campaign) {
     return {
       campaign: null,
+      openCampaigns: choice.kind === "list" ? choice.campaigns.map(item => ({ id: item.id, name: item.name })) : [],
       notes: [] as string[],
       moduleConfig: {} as Record<string, unknown>,
-      fields: await publishedFields(),
+      fields: await publishedFields("default"),
       buyer: null,
     };
   }
   return {
-    campaign: { name: campaign.name, status: campaign.status },
-    notes: await describeCampaign(CAMPAIGN_ID),
+    campaign: { id: campaign.id, name: campaign.name, status: campaign.status },
+    openCampaigns: [],
+    notes: await describeCampaign(campaign.id),
     moduleConfig: publicModuleConfig(),
-    fields: await publishedFields(),
-    buyer: await modules.find((module) => module.manifest.id === "buyers")?.buyerInfo?.(CAMPAIGN_ID) ?? null,
+    fields: await publishedFields(campaign.id),
+    buyer: await modules.find((module) => module.manifest.id === "buyers")?.buyerInfo?.(campaign.id) ?? null,
   };
 });
 
@@ -34,7 +39,10 @@ export const head = defineHead<Props>((_c, props) => ({
 }));
 
 export const action = defineHandler(async (c) => {
-  const fields = await publishedFields();
+  const openCampaigns = await db.select().from(campaigns).where(eq(campaigns.status, "open"));
+  if (openCampaigns.length !== 1) return c.text("受付中のキャンペーンを選び直してください。", 409);
+  const campaignId = openCampaigns[0].id;
+  const fields = await publishedFields(campaignId);
   const parsed = buildSchema(fields).safeParse(await c.req.parseBody());
   if (!parsed.success) return c.text("入力内容を確認してください。", 400);
   const body = parsed.data as Record<string, unknown>;
@@ -46,7 +54,7 @@ export const action = defineHandler(async (c) => {
   }));
   const email = values.email ?? "";
   const payload = Object.fromEntries(Object.entries(values).filter(([k]) => k !== "email"));
-  const result = await acceptApplication(CAMPAIGN_ID, email, payload, {
+  const result = await acceptApplication(campaignId, email, payload, {
     body: body as Record<string, unknown>,
     ip: c.req.header("CF-Connecting-IP") ?? null,
     origin: new URL(c.req.url).origin,

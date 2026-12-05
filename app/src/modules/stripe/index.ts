@@ -14,6 +14,13 @@ function errorCode(error: unknown): string {
 
 const stripe: ServerModule = {
   manifest,
+  async copyCampaignSettings(fromId, toId) {
+    const [settings] = await db.select().from(stripeSettings).where(eq(stripeSettings.campaignId, fromId));
+    if (settings) await db.insert(stripeSettings).values({ ...settings, campaignId: toId });
+  },
+  async removeCampaignSettings(campaignId) {
+    await db.delete(stripeSettings).where(eq(stripeSettings.campaignId, campaignId));
+  },
   async paymentRedirect(application, { origin }) {
     try {
       const secretKey = env.STRIPE_SECRET_KEY as string | undefined;

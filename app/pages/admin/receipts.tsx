@@ -4,7 +4,8 @@ import "../style.css";
 
 type Result = { url?: string; receiptNumber?: string; retentionUntil?: string; error?: string };
 
-export default function ReceiptAdminPage({ applications, receipts }: Props) {
+export default function ReceiptAdminPage({ applications, receipts, campaignId }: Props) {
+  const query = `?c=${encodeURIComponent(campaignId)}`;
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
   async function submit(form: HTMLFormElement) {
@@ -21,7 +22,7 @@ export default function ReceiptAdminPage({ applications, receipts }: Props) {
   }
 
   return <main className="page page-wide receipt-admin-page">
-    <p><a href="/admin">申込一覧へ戻る</a></p>
+    <p><a href={`/admin${query}`}>申込一覧へ戻る</a></p>
     <h1>領収書・請求書</h1>
     <p className="lead">
       発行時点の内容を写しとして保存します。
@@ -29,7 +30,7 @@ export default function ReceiptAdminPage({ applications, receipts }: Props) {
     </p>
     <section>
       <h2>新しく発行</h2>
-      <form action="/admin/receipts/action" onSubmit={event => {
+      <form action={`/admin/receipts/action${query}`} onSubmit={event => {
         event.preventDefault();
         void submit(event.currentTarget);
       }}>
@@ -61,7 +62,7 @@ export default function ReceiptAdminPage({ applications, receipts }: Props) {
           {receipt.receiptNumber}（
             {receipt.documentType === "receipt" ? "領収書" : "請求書"}・
             {receipt.receiptCode}・保存期限 {receipt.retentionUntil}）
-          <form className="inline-form" action="/admin/receipts/action" onSubmit={event => {
+          <form className="inline-form" action={`/admin/receipts/action${query}`} onSubmit={event => {
             event.preventDefault();
             void submit(event.currentTarget);
           }}>

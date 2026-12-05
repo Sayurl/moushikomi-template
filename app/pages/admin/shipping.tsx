@@ -5,14 +5,15 @@ const roleNames: Record<string, string> = {
   recipient_name: "お届け先の氏名", postal_code: "郵便番号", address1: "住所", phone: "電話番号",
 };
 
-export default function ShippingPage({ campaign, settings, candidates, missingRoles }: Props) {
+export default function ShippingPage({ campaign, campaignId, settings, candidates, missingRoles }: Props) {
+  const query = `?c=${encodeURIComponent(campaignId)}`;
   const sender = settings?.sender ?? {};
   const options = settings?.carrierOptions ?? {};
   return <main className="page shipping-page">
     <h1>配送（送り状）</h1>
     <p className="lead">{campaign?.name ?? ""}</p>
     <section><h2>依頼主と出力設定</h2>
-      <form method="post" action="/admin/shipping/settings">
+      <form method="post" action={`/admin/shipping/settings${query}`}>
         <label>店名<input name="senderName" required defaultValue={sender.name ?? ""} /></label>
         <label>郵便番号<input name="senderPostalCode" required defaultValue={sender.postalCode ?? ""} /></label>
         <label>住所<input name="senderAddress1" required defaultValue={sender.address1 ?? ""} /></label>
@@ -37,8 +38,8 @@ export default function ShippingPage({ campaign, settings, candidates, missingRo
       {missingRoles.length > 0 ? <div className="notice">
         <p>公開版のフォームに配送で必要な役割がありません。</p>
         <ul>{missingRoles.map(role => <li key={role}>{roleNames[role]}</li>)}</ul>
-        <a href="/admin/form">フォームの項目を編集</a>
-      </div> : <form method="post" action="/admin/shipping/export">
+        <a href={`/admin/form${query}`}>フォームの項目を編集</a>
+      </div> : <form method="post" action={`/admin/shipping/export${query}`}>
         <fieldset><legend>対象の申込</legend>
           {candidates.length ? candidates.map(row => <label className="shipping-choice" key={row.id}>
             <input type="checkbox" name="applicationId" value={row.id} />
@@ -58,7 +59,7 @@ export default function ShippingPage({ campaign, settings, candidates, missingRo
       </form>}
     </section>
     <section><h2>送り状番号を取り込む</h2>
-      <form method="post" action="/admin/shipping/import" encType="multipart/form-data">
+      <form method="post" action={`/admin/shipping/import${query}`} encType="multipart/form-data">
         <label>配送会社<select name="carrier" required>
           <option value="yamato">ヤマト運輸</option><option value="sagawa">佐川急便</option>
           <option value="japanpost">日本郵便</option>

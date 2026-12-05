@@ -106,6 +106,17 @@ for (const operation of [
 
 const viewerSession = await enrollAndSignIn(viewer);
 const staffSession = await enrollAndSignIn(staff);
+assert.equal((await viewerSession.request("/admin?c=default")).response.status, 200);
+for (const operation of [
+  { operation: "create", name: "viewer campaign", sourceId: "default" },
+  { operation: "update", id: "default", name: "default", status: "closed" },
+]) {
+  assert.equal(
+    (await viewerSession.request("/admin/campaigns", "POST", operation)).response.status,
+    403,
+    `viewer campaign ${operation.operation} should be forbidden`,
+  );
+}
 const denied = [
   ["GET", "/admin/export"],
   ["GET", "/admin/form"],
