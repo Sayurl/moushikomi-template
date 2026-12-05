@@ -81,8 +81,10 @@ const requireEnrolledAdminAccount = {
           mustChangePassword?: boolean;
           banned?: boolean;
         };
-        if (!["owner", "staff", "viewer"].includes(user.role ?? "")
-          || user.banned || !user.twoFactorEnabled || user.mustChangePassword) {
+        if (!["owner", "staff", "viewer"].includes(user.role ?? "")) {
+          throw new APIError("FORBIDDEN", { message: "この操作は管理者だけが行えます。" });
+        }
+        if (user.banned || !user.twoFactorEnabled || user.mustChangePassword) {
           throw new APIError("FORBIDDEN", {
             message: "2段階認証と初期パスワードの設定が必要です。",
           });
@@ -95,6 +97,8 @@ const requireEnrolledAdminAccount = {
 function redact(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redact);
   if (!value || typeof value !== "object") return value;
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return value;
   return Object.fromEntries(Object.entries(value).flatMap(([key, item]) => {
     return /^(password|hash|secret|token)$/i.test(key) ? [] : [[key, redact(item)]];
   }));

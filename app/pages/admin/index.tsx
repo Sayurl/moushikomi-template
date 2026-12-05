@@ -15,7 +15,9 @@ const FLOW_CHOICES = [
 ] as const;
 
 /** 管理画面：申込一覧。1申込 = 1行。狭い画面では行がカード状に縦積みになる */
-export default function AdminListPage({ campaign, notes, applications, fields, statusFlow, actor, buyerMode, buyersEnabled }: Props) {
+export default function AdminListPage({
+  campaign, notes, applications, fields, statusFlow, actor, buyerMode, buyersEnabled,
+}: Props) {
   const payloadFields = fields.filter((field: FormField) => field.type !== "email");
   const currentKeys = new Set(payloadFields.map(field => field.key));
   const rowPayloadKeys = applications.flatMap(application => {

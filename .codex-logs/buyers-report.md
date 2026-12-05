@@ -17,7 +17,7 @@
 
 ## 判断
 
-- 申込テーブルと Better Auth の user テーブルは変更せず、対応関係を buyers モジュールの `buyer_applications` に持たせました。Better Auth ユーザー削除時は FK cascade に依存せず、本人の対応行を先に明示削除します。
+- 申込テーブルと Better Auth の user テーブルは変更せず、対応関係を buyers モジュールの `buyer_applications` に持たせました。Better Auth のユーザー削除後に対応行を削除し、後処理に失敗した場合は識別情報を含めずエラー名だけログに残します。
 - 公開フォームのログイン／登録後は元フォーム `/` に戻します。会員必須の最終判定は画面表示に依存させず受付 action で行います。
 - メールアドレス確認、マジックリンク、パスワード再設定は未対応です（店舗の送信手段が無い場合を考慮）。
 
@@ -28,6 +28,13 @@
 - 既存 `scripts/test-admin-guard.mjs`、`test-bank.mjs`、`test-carriers.mjs`、`test-mail.mjs`、`test-reminder.mjs`、`test-shipping.mjs`、`test-status-flow.mjs`、`test-stripe.mjs`：すべて成功。
 - buyers 有効 workspace とリポジトリの `app/` で `npx void prepare && npx tsc --noEmit -p .`：成功。
 - リポジトリ直下 `npm run build`：成功。Wrangler 構成チェックも成功。
+
+## レビュー指摘への追対応
+
+- `scripts/test-buyers.mjs` で Better Auth 管理 API の `list-users`、`set-role`、`update-user`、`ban-user`、`unban-user`、`create-user`、`set-user-password`、`impersonate-user`、`remove-user` を買い手セッションから呼び、403 と拒否文言を確認します。また通常の `/api/auth/update-user` に role／MFA を送った後も値が変わらないこと、`createdAt` が日付文字列として返ることを確認し、テスト末尾でモードを guest に戻します。
+- 管理 API では買い手向けの拒否文言を「この操作は管理者だけが行えます。」に分け、内部ユーザーの MFA／初期パスワード拒否文言は維持しました。`redact()` は配列・プレーンオブジェクトだけを再帰処理し、Date など他の値をそのまま残します。
+- `app/routes/admin/staff.ts` の import は相対パスのままです。`npx void prepare` 後も `@auth-schema` の型解決に失敗し、直接生成された `.void/better-auth-schema` から import すると tsc と build が通るためです。この生成物自体はコミット対象にしていません。
+- 改訂後の buyers／staff 結合テストをそれぞれ 5206／5207 で再実行し成功しました。既存の unit test 群、tsc、build も再確認しました。
 
 ## 生成物
 

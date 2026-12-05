@@ -22,7 +22,9 @@ export async function acceptApplication(
   },
 ): Promise<AcceptResult> {
   const session = getSession();
-  const buyerUser = session?.user as (NonNullable<typeof session>['user'] & { role?: string; banned?: boolean }) | undefined;
+  const buyerUser = session?.user as (
+    NonNullable<typeof session>['user'] & { role?: string; banned?: boolean }
+  ) | undefined;
   const userId = buyerUser?.role === "buyer" && !buyerUser.banned ? buyerUser.id : undefined;
   const context = { ...submission, campaignId, ...(userId ? { userId } : {}) };
   for (const m of modules) {

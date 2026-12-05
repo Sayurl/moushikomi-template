@@ -47,6 +47,7 @@ async function register(suffix) {
   });
   assert.equal(result.response.status, 200, `signup: ${result.response.status} ${result.text}`);
   assertNoSecrets(result.text);
+  assert.equal(typeof result.body.user?.createdAt, "string", "createdAt should remain a date string");
   const session = await jar.request("/api/auth/get-session");
   assert.equal(session.body.user?.role, "buyer");
   assert.equal(session.body.user?.banned, false);
@@ -68,9 +69,35 @@ for (const suffix of ["a", "b"]) {
     assert.equal(response.response.status, 403, `${path}: ${response.response.status}`);
     assert.doesNotMatch(response.text, /申込一覧|applications-|メールアドレス/);
   }
-  const adminApi = await jar.request("/api/auth/admin/list-users");
-  assert.equal(adminApi.response.status, 403);
-  assertNoSecrets(adminApi.text);
+  const adminApi = [
+    ["GET", "/api/auth/admin/list-users"],
+    ["POST", "/api/auth/admin/set-role", { userId: "target", role: "owner" }],
+    ["POST", "/api/auth/admin/update-user", { userId: "target", data: { role: "owner" } }],
+    ["POST", "/api/auth/admin/ban-user", { userId: "target" }],
+    ["POST", "/api/auth/admin/unban-user", { userId: "target" }],
+    ["POST", "/api/auth/admin/create-user", {
+      name: "target", email: `target-${suffix}-${marker}@example.test`, password: "TempPass123!",
+    }],
+    ["POST", "/api/auth/admin/set-user-password", { userId: "target", newPassword: "TempPass123!" }],
+    ["POST", "/api/auth/admin/impersonate-user", { userId: "target" }],
+    ["POST", "/api/auth/admin/remove-user", { userId: "target" }],
+  ];
+  for (const [method, path, body] of adminApi) {
+    const result = await jar.request(path, method, body);
+    assert.equal(result.response.status, 403, `${path}: ${result.response.status}`);
+    assert.match(result.body.message ?? "", /この操作は管理者だけが行えます/);
+    assertNoSecrets(result.text);
+  }
+  const beforeUpdate = await jar.request("/api/auth/get-session");
+  const attemptedUpdate = await jar.request("/api/auth/update-user", "POST", {
+    role: "owner", twoFactorEnabled: true,
+  });
+  assert.notEqual(attemptedUpdate.response.status, 500);
+  const afterUpdate = await jar.request("/api/auth/get-session");
+  assert.equal(afterUpdate.body.user?.role, beforeUpdate.body.user?.role);
+  assert.equal(afterUpdate.body.user?.twoFactorEnabled, beforeUpdate.body.user?.twoFactorEnabled);
+  assert.equal(afterUpdate.body.user?.banned, false);
+  assertNoSecrets(attemptedUpdate.text);
 }
 
 const buyerA = await register("apply-a");
@@ -131,5 +158,10 @@ assert.doesNotMatch(inaccessible.text, new RegExp(receiptA));
 const afterDelete = await fetch(new URL("/admin", base), { headers: adminHeaders });
 assert.equal(afterDelete.status, 200);
 assert.match(await afterDelete.text(), new RegExp(receiptA));
+const finalMode = await fetch(new URL("/admin/buyers-settings", base), {
+  method: "PUT", headers: { ...adminHeaders, "Content-Type": "application/json" },
+  body: JSON.stringify({ mode: "guest" }),
+});
+assert.equal(finalMode.status, 204);
 
 console.log("buyers security and ownership checks passed");
