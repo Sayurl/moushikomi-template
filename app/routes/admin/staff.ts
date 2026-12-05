@@ -4,7 +4,7 @@ import { getAuth } from "void/auth";
 import { and, db, eq, sql } from "void/db";
 import { permissionSets, userPermissionSets } from "../../src/modules/staff/schema";
 import { CAPABILITIES, isCapability, type Capability } from "../../src/staff/capabilities";
-import { isDenied, requireCapability } from "../../src/staff/authorize";
+import { isDenied, requireCapability, type Actor } from "../../src/staff/authorize";
 
 export const GET = defineHandler(async (c) => {
   const actor = await requireCapability(c, "users.manage");
@@ -43,6 +43,8 @@ export const POST = defineHandler(async (c) => {
   const auth = await getAuth(c);
   const authContext = await auth.$context;
   const internal = authContext.internalAdapter;
+  const ownerOnly = await guardOwnerOperations(actor, body);
+  if (ownerOnly) return ownerOnly;
 
   if (body.operation === "create-user") {
     const name = text(body.name, 100);
@@ -139,6 +141,22 @@ export const POST = defineHandler(async (c) => {
   }
   return error("操作が正しくありません。", 400);
 });
+
+/**
+ * owner を作る・owner にする・owner を変更（無効化・2段階認証のリセット・降格）できるのは、
+ * owner 本人か店主の入口（合鍵・Access）だけ。users.manage を権限セットで配られた人が
+ * owner を締め出したり、自分を owner に上げたりできないようにする。
+ */
+async function guardOwnerOperations(actor: Actor, body: Record<string, unknown>): Promise<Response | null> {
+  if (actor.kind !== "user" || actor.role === "owner") return null;
+  const denied = () => error("owner に関わる操作は owner だけが行えます。", 403);
+  if ((body.operation === "create-user" || body.operation === "set-user") && body.role === "owner") return denied();
+  if (!["set-user", "set-disabled", "reset-2fa"].includes(String(body.operation))) return null;
+  const userId = text(body.userId, 200);
+  if (!userId) return null;
+  const [target] = await db.select({ role: userTable.role }).from(userTable).where(eq(userTable.id, userId));
+  return target?.role === "owner" ? denied() : null;
+}
 
 function text(value: unknown, max: number): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";

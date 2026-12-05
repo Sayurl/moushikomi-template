@@ -137,6 +137,27 @@ assert.equal((await viewerSession.request("/admin/export")).response.status, 200
 await ownerPost({ operation: "set-user", userId: viewer.id, role: "viewer", permissionSetIds: [] });
 assert.equal((await viewerSession.request("/admin/export")).response.status, 403);
 
+// users.manage を権限セットで配られた staff は、owner に関わる操作ができない（昇格・締め出しの防止）
+await ownerPost({ operation: "save-set", name: `USERS-${marker}`, capabilities: ["users.manage"] });
+const usersSet = (await (await fetch(new URL("/admin/staff", base), { headers: ownerHeaders })).json())
+  .permissionSets.find((set) => set.name === `USERS-${marker}`);
+await ownerPost({ operation: "set-user", userId: staff.id, role: "staff", permissionSetIds: [usersSet.id] });
+const ownerOps = [
+  { operation: "set-user", userId: staff.id, role: "owner", permissionSetIds: [] },
+  { operation: "create-user", name: "x", email: `escalate-${marker}@example.com`, role: "owner" },
+  { operation: "set-disabled", userId: testOwner.id, disabled: true },
+  { operation: "reset-2fa", userId: testOwner.id },
+];
+for (const body of ownerOps) {
+  const result = await staffSession.request("/admin/staff", "POST", body);
+  assert.equal(result.response.status, 403, `${body.operation}: ${result.text}`);
+}
+const delegated = await staffSession.request("/admin/staff", "POST", {
+  operation: "create-user", name: "delegated", email: `delegated-${marker}@example.com`, role: "viewer",
+});
+assert.equal(delegated.response.status, 200, delegated.text);
+await ownerPost({ operation: "set-user", userId: staff.id, role: "staff", permissionSetIds: [] });
+
 await ownerPost({ operation: "set-disabled", userId: viewer.id, disabled: true });
 assert.equal((await viewerSession.request("/admin")).response.status, 403);
 
