@@ -17,6 +17,7 @@
   box-sizing: border-box; width: 100%; max-width: 100%; min-height: 2.7rem; font: inherit;
 }
 .campaign-form input[type="number"] { width: 100%; }
+.campaign-form button { min-height: 44px; }
 .button-row { display: flex; gap: .75rem; flex-wrap: wrap; }
 .inline-form { display: inline-flex !important; margin-left: .5rem; }
 :root {

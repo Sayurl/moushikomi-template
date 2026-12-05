@@ -1,8 +1,10 @@
 import { defineHandler } from "void";
-import { db, eq } from "void/db";
-import { campaigns } from "../../src/modules/core/schema";
+import { db, eq, sql } from "void/db";
+import { applications, campaigns } from "../../src/modules/core/schema";
+import { campaignLimits } from "../../src/modules/capacity/schema";
 import { generatedCampaignId, validCampaignId } from "../../src/campaigns";
-import { campaignPriceEditable } from "../../src/campaign-policy";
+import { campaignPriceEditable, parseCapacityInput, UNLIMITED_CAPACITY,
+  validUtcDateTime } from "../../src/campaign-policy";
 import { modules } from "../../src/composition.generated";
 import { isDenied, requireCapability } from "../../src/staff/authorize";
 
@@ -40,6 +42,39 @@ export const POST = defineHandler(async context => {
         return context.text("代金を確認してください。", 400);
       }
       values.priceYen = amount;
+    }
+    const hasCapacityInput = form.has("capacity") || form.has("deadline");
+    const capacityEnabled = modules.some(module => module.manifest.id === "capacity");
+    if (hasCapacityInput && !capacityEnabled) {
+      return context.text("この構成では定員と締切を変更できません。", 400);
+    }
+    if (capacityEnabled) {
+      const [settings] = await db.select().from(campaignLimits)
+        .where(eq(campaignLimits.campaignId, id));
+      let capacity = settings?.capacity ?? UNLIMITED_CAPACITY;
+      let deadline = settings?.deadline ?? null;
+      if (hasCapacityInput) {
+        if (form.has("capacity")) {
+          const [countRow] = await db.select({ count: sql<number>`count(*)` }).from(applications)
+            .where(eq(applications.campaignId, id));
+          const parsed = parseCapacityInput(String(form.get("capacity") ?? ""), countRow.count);
+          if (!parsed.ok) return context.text(parsed.error, 400);
+          capacity = parsed.capacity ?? UNLIMITED_CAPACITY;
+        }
+        if (form.has("deadline")) {
+          const requestedDeadline = String(form.get("deadline") ?? "");
+          if (requestedDeadline && !validUtcDateTime(requestedDeadline)) {
+            return context.text("締切日時を確認してください。", 400);
+          }
+          deadline = requestedDeadline || null;
+        }
+      }
+      if (settings) {
+        await db.update(campaignLimits).set({ capacity, deadline })
+          .where(eq(campaignLimits.campaignId, id));
+      } else {
+        await db.insert(campaignLimits).values({ campaignId: id, capacity, deadline });
+      }
     }
     await db.update(campaigns).set(values).where(eq(campaigns.id, id));
     return context.redirect(selectedId
