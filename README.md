@@ -22,7 +22,11 @@ Google フォームの代わりに使える、申込・受付の仕組みです�
 
 ## ほかの導入方法
 
-- **Deploy to Cloudflare ボタン**：このリポジトリをそのまま既定構成（シンプルな申込フォーム）で立てる経路です。ボタンが D1 データベースを用意し、`npm run build` → `npm run deploy` が走ります。管理画面の合鍵（`ADMIN_KEY`、32文字以上）の入力を求められるので、パスワード管理アプリで作って保存してください。管理画面は `https://<公開アドレス>/admin?key=<合鍵>` で開きます
+- **Deploy to Cloudflare ボタン**：このリポジトリをそのまま既定構成（シンプルな申込フォーム）で立てる経路です。
+
+  [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Sayurl/moushikomi-template)
+
+  ボタンが D1 データベースを用意し、`npm run build` → `npm run deploy` が走ります。GitHub（または GitLab）との接続を求められ、あなたのアカウントにこのリポジトリの写しが作られます。管理画面の合鍵（`ADMIN_KEY`）とログインの署名用の秘密値（`BETTER_AUTH_SECRET`）の入力を求められるので、どちらも32文字以上のランダムな文字列をパスワード管理アプリで作って保存してください。管理画面は `https://<公開アドレス>/admin?key=<合鍵>` で開きます
 - **リポジトリ + CLI**：開発者向け。`npm run compose -- --out instances/<名前> --preset event ...` で構成を組み、そのフォルダで `void deploy` します
 
 ## 構成（開発者・エージェント向け）
