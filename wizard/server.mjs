@@ -18,6 +18,13 @@ import { PACKAGE_ROOT, checkNodeVersion, compose, loadCatalog, resolveModules } 
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const VOID_CLI = join(PACKAGE_ROOT, "node_modules/void/dist/cli/cli.mjs");
+/** 子プロセス（void の CLI と、その中で走る vite）が同梱のツールを見つけられるようにする */
+const CHILD_ENV = {
+  ...process.env,
+  PATH: [join(PACKAGE_ROOT, "node_modules/.bin"), dirname(process.execPath), process.env.PATH].join(":"),
+  FORCE_COLOR: "0",
+  NO_COLOR: "1",
+};
 const WORKSPACES = resolve(process.env.MOUSHIKOMI_WORKSPACES ?? join(PACKAGE_ROOT, "instances"));
 const PORT = Number(process.env.WIZARD_PORT ?? 4310);
 const TOKEN = randomBytes(24).toString("hex");
@@ -54,7 +61,7 @@ function runVoidCli(workerName, args, stdinValue) {
   return new Promise((resolvePromise) => {
     const child = spawn(process.execPath, [VOID_CLI, ...args], {
       cwd: workspaceApp(workerName),
-      env: { ...process.env, FORCE_COLOR: "0", NO_COLOR: "1" },
+      env: CHILD_ENV,
     });
     let out = "";
     child.stdout.on("data", (c) => (out += c));
@@ -107,7 +114,7 @@ function startDeploy(workerName) {
   const cmd = [process.execPath, VOID_CLI, "deploy", "--platform", "cloudflare"];
   const PTY = "import pty, sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)";
   const [file, args] = process.platform === "win32" ? [cmd[0], cmd.slice(1)] : ["python3", ["-c", PTY, ...cmd]];
-  const child = spawn(file, args, { cwd: appDir, env: { ...process.env, FORCE_COLOR: "0", NO_COLOR: "1" } });
+  const child = spawn(file, args, { cwd: appDir, env: CHILD_ENV });
   job = { workerName, state: "running", lines: [], listeners: job?.listeners ?? new Set(), child };
   // 状態の変化（admin リンクなど）はこの公開の購読者にだけ流す。合鍵入りのリンクは履歴に残さない
   let buffer = "";
