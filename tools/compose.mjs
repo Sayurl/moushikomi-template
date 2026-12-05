@@ -11,8 +11,8 @@
 //   node tools/compose.mjs --in-place                 リポジトリの app/ を既定構成で組み直す（Deploy ボタン経路用）
 //   node tools/compose.mjs --out instances/foo --preset event --worker foo --input campaignName=... --input capacity=30
 import { spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -247,6 +247,18 @@ export async function compose({
       if (!existsSync(from)) continue;
       rmSync(join(appDir, entry), { recursive: true, force: true });
       cpSync(from, join(appDir, entry), { recursive: true });
+    }
+    // パッケージの外にあるワークスペースからも、同梱の依存（void、vite など）が見つかるようにする。
+    // Node は親フォルダをさかのぼって node_modules を探すので、パッケージの中にあれば不要
+    const rel = relative(PACKAGE_ROOT, workspace);
+    const outside = rel.startsWith("..") || resolve(rel) === rel;
+    const link = join(workspace, "node_modules");
+    if (outside && !existsSync(link)) symlinkSync(join(PACKAGE_ROOT, "node_modules"), link, "dir");
+    // 同じ理由で、ESM の扱い（type: module）と依存の宣言（Void がフレームワークの判定に使う）もパッケージと揃える
+    if (outside) {
+      const pkg = JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8"));
+      const wsPkg = { private: true, type: pkg.type, dependencies: pkg.dependencies, devDependencies: pkg.devDependencies };
+      writeFileSync(join(workspace, "package.json"), `${JSON.stringify(wsPkg, null, 2)}\n`);
     }
     log(`✓ アプリのコードを用意しました（${appDir}）\n`);
   }
