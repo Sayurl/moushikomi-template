@@ -29,6 +29,17 @@ export const applications = sqliteTable("applications", {
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
 });
 
+export const shipments = sqliteTable("shipments", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  applicationId: integer("application_id").notNull().references(() => applications.id),
+  carrier: text("carrier", { enum: ["yamato", "sagawa", "japanpost", "other"] }).notNull(),
+  trackingNumber: text("tracking_number"),
+  status: text("status", { enum: ["pending", "issued", "notified"] }).notNull().default("pending"),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+  issuedAt: text("issued_at"),
+  notifiedAt: text("notified_at"),
+});
+
 export const formRevisions = sqliteTable("form_revisions", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id),

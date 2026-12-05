@@ -128,7 +128,9 @@ export default defineConfig({
     preview_urls: true,
     // 独自ドメインのルートは使わない（明示しないと、前の版から引き継ごうとして止まることがある）
     routes: [],
-  },${Object.entries(extra).map(([k, v]) => `\n  ${JSON.stringify(k)}: ${JSON.stringify(v, null, 2).replaceAll("\n", "\n  ")},`).join("")}
+  },${Object.entries(extra)
+    .map(([k, v]) => `\n  ${JSON.stringify(k)}: ${JSON.stringify(v, null, 2).replaceAll("\n", "\n  ")},`)
+    .join("")}
 });
 `;
 }
@@ -188,7 +190,10 @@ function runVoid(appDir, args, log) {
     child.stdout.on("data", onData);
     child.stderr.on("data", onData);
     child.on("error", reject);
-    child.on("close", (code) => (code === 0 ? resolvePromise(output) : reject(new Error(`void ${args.join(" ")} が失敗しました（終了コード ${code}）`))));
+    child.on("close", (code) => {
+      if (code === 0) resolvePromise(output);
+      else reject(new Error(`void ${args.join(" ")} が失敗しました（終了コード ${code}）`));
+    });
   });
 }
 
@@ -225,6 +230,7 @@ export async function compose({
   const preset = catalog.presets.find((p) => p.id === presetId);
   const flow = preset?.statusFlow ?? manifests.find((m) => m.statusFlow)?.statusFlow;
   if (flow) values.statusFlow = JSON.stringify(flow);
+  if (preset?.formFields) values.formFields = JSON.stringify(preset.formFields);
   if (Object.keys(errors).length > 0) {
     const e = new Error("入力に誤りがあります");
     e.fieldErrors = errors;
@@ -264,7 +270,12 @@ export async function compose({
     // 同じ理由で、ESM の扱い（type: module）と依存の宣言（Void がフレームワークの判定に使う）もパッケージと揃える
     if (outside) {
       const pkg = JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8"));
-      const wsPkg = { private: true, type: pkg.type, dependencies: pkg.dependencies, devDependencies: pkg.devDependencies };
+      const wsPkg = {
+        private: true,
+        type: pkg.type,
+        dependencies: pkg.dependencies,
+        devDependencies: pkg.devDependencies,
+      };
       writeFileSync(join(workspace, "package.json"), `${JSON.stringify(wsPkg, null, 2)}\n`);
     }
     log(`✓ アプリのコードを用意しました（${appDir}）\n`);
@@ -321,7 +332,9 @@ export async function compose({
 
   // 4. 記録（次に組み直すときの差分の基準）
   // 公開の記録（deployedUrl、合鍵の発行済みなど）は引き継ぐ
-  const instance = { ...(previous ?? {}), presetId, extraModules, modules: manifests.map((m) => m.id), inputs: values, workerName };
+  const instance = {
+    ...(previous ?? {}), presetId, extraModules, modules: manifests.map((m) => m.id), inputs: values, workerName,
+  };
   writeFileSync(instanceFile, `${JSON.stringify(instance, null, 2)}\n`);
   return { appDir, workspace, instance, migrations: created };
 }

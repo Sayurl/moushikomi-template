@@ -1,4 +1,4 @@
-import type { FormField, FieldType } from "./fields";
+import { FIELD_ROLE_LABEL, type FormField, type FieldRole, type FieldType } from "./fields";
 
 /** 型の表示名（店主向け） */
 const FIELD_TYPE_LABEL: Record<FieldType, string> = {
@@ -139,6 +139,20 @@ export function FormFieldEditor({
             disabled={isEmail}
             onChange={event => onChange(index, { key: event.target.value })}
           />
+        </label>
+        <label>
+          配送での役割
+          <select
+            value={field.role ?? ""}
+            onChange={event => onChange(index, {
+              role: (event.target.value || undefined) as FieldRole | undefined,
+            })}
+          >
+            <option value="">なし</option>
+            {Object.entries(FIELD_ROLE_LABEL).map(([role, label]) => (
+              <option key={role} value={role}>{label}</option>
+            ))}
+          </select>
         </label>
       </details>
 

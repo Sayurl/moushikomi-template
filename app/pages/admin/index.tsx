@@ -4,6 +4,7 @@ import { toJst } from "../../src/admin/csv";
 import type { FormField } from "../../src/form/fields";
 import { DEFAULT_FLOWS, selectableStatuses, STATUS_LABEL, type Status } from "../../src/status/flow";
 import type { Props } from "./index.server";
+import { modules } from "../../src/composition.generated";
 import "../style.css";
 
 const FLOW_CHOICES = [
@@ -48,6 +49,9 @@ export default function AdminListPage({ campaign, notes, applications, fields, s
       )}
       <p>
         <a className="button-link" href="/admin/form">フォームの項目を編集</a>{" "}
+        {modules.some(module => module.manifest.id === "shipping") && (
+          <a className="button-link" href="/admin/shipping">配送</a>
+        )}{" "}
         <a className="button-link" href="/admin/export" download>
           CSV で書き出す
         </a>
