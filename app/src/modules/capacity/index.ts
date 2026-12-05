@@ -26,7 +26,8 @@ const capacity: ServerModule = {
   manifest,
   async copyCampaignSettings(fromId, toId) {
     const [settings] = await db.select().from(campaignLimits).where(eq(campaignLimits.campaignId, fromId));
-    if (settings) await db.insert(campaignLimits).values({ ...settings, campaignId: toId });
+    // 締切日時は開催ごとに違うので写さない（元が過去の締切だと、新しいキャンペーンが最初から締め切られる）
+    if (settings) await db.insert(campaignLimits).values({ ...settings, campaignId: toId, deadline: null });
   },
   async removeCampaignSettings(campaignId) {
     await db.delete(campaignLimits).where(eq(campaignLimits.campaignId, campaignId));
