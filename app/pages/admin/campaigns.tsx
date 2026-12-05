@@ -44,7 +44,6 @@ export default function CampaignsPage({ campaigns, paymentEnabled, capacityEnabl
               step={1} defaultValue={capacity} /></label>
             <label>締切日時（この PC の時刻）<input type="datetime-local" data-deadline-local
               data-deadline-utc={settings?.deadline ?? ""} /></label>
-            <input type="hidden" name="deadline" value="" />
           </>;
         })()}
         <button type="submit">変更を保存</button>
@@ -53,8 +52,7 @@ export default function CampaignsPage({ campaigns, paymentEnabled, capacityEnabl
     {capacityEnabled && <script dangerouslySetInnerHTML={{ __html: `
       document.querySelectorAll('.campaign-form').forEach(form => {
         const local = form.querySelector('[data-deadline-local]');
-        const hidden = form.querySelector('input[name="deadline"]');
-        if (!local || !hidden) return;
+        if (!local) return;
         const utc = local.dataset.deadlineUtc;
         if (utc) {
           const date = new Date(utc.replace(' ', 'T') + 'Z');
@@ -63,7 +61,15 @@ export default function CampaignsPage({ campaigns, paymentEnabled, capacityEnabl
             + pad(date.getDate()) + 'T' + pad(date.getHours()) + ':' + pad(date.getMinutes());
         }
         form.addEventListener('submit', () => {
-          hidden.value = local.value ? new Date(local.value).toISOString().slice(0, 19).replace('T', ' ') : '';
+          const addHidden = (name, value) => {
+            const input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = name;
+            input.value = value;
+            form.append(input);
+          };
+          addHidden('deadlineLocal', local.value);
+          if (local.value) addHidden('deadlineOffset', String(new Date(local.value).getTimezoneOffset()));
         });
       });
     ` }} />}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { publicCampaignChoice, publishedRevisionForCopy, reminderSettingsForCopy,
   campaignPriceEditable, validCampaignId } from "../app/src/campaign-policy.ts";
-import { parseCapacityInput, localDateTimeToUtc, validUtcDateTime,
+import { parseCapacityInput, localDateTimeToUtc, parseDeadlineInput, validUtcDateTime,
   UNLIMITED_CAPACITY } from "../app/src/campaign-policy.ts";
 
 for (const value of ["abc", "a12", "spring-2026", "a".repeat(32)]) {
@@ -32,6 +32,12 @@ assert.deepEqual(parseCapacityInput("1", 2), {
 assert.equal(UNLIMITED_CAPACITY, Number.MAX_SAFE_INTEGER);
 assert.equal(localDateTimeToUtc("2026-12-05T09:30", -540), "2026-12-05 00:30:00");
 assert.equal(localDateTimeToUtc("2026-02-30T09:30", -540), null);
+assert.deepEqual(parseDeadlineInput("2026-12-05T09:30", "-540"), {
+  ok: true, deadline: "2026-12-05 00:30:00",
+});
+assert.deepEqual(parseDeadlineInput("", ""), { ok: true, deadline: null });
+assert.deepEqual(parseDeadlineInput("2026-02-30T09:30", "-540"), { ok: false });
+assert.deepEqual(parseDeadlineInput("2026-12-05T09:30", "bad"), { ok: false });
 assert.equal(validUtcDateTime("2026-12-05 00:30:00"), true);
 assert.equal(validUtcDateTime("2026-02-30 00:30:00"), false);
 

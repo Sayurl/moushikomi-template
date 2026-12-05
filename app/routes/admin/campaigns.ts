@@ -4,9 +4,12 @@ import { applications, campaigns } from "../../src/modules/core/schema";
 import { campaignLimits } from "../../src/modules/capacity/schema";
 import { generatedCampaignId, validCampaignId } from "../../src/campaigns";
 import { campaignPriceEditable, parseCapacityInput, UNLIMITED_CAPACITY,
-  validUtcDateTime } from "../../src/campaign-policy";
+  parseDeadlineInput } from "../../src/campaign-policy";
 import { modules } from "../../src/composition.generated";
 import { isDenied, requireCapability } from "../../src/staff/authorize";
+
+const capacityConflictMessage = "受付済み件数が定員を超えたため保存できません。"
+  + "申込件数を確認して再度お試しください。";
 
 export const POST = defineHandler(async context => {
   const actor = await requireCapability(context, "settings.manage");
@@ -43,7 +46,7 @@ export const POST = defineHandler(async context => {
       }
       values.priceYen = amount;
     }
-    const hasCapacityInput = form.has("capacity") || form.has("deadline");
+    const hasCapacityInput = form.has("capacity") || form.has("deadlineLocal");
     const capacityEnabled = modules.some(module => module.manifest.id === "capacity");
     if (hasCapacityInput && !capacityEnabled) {
       return context.text("この構成では定員と締切を変更できません。", 400);
@@ -61,19 +64,32 @@ export const POST = defineHandler(async context => {
           if (!parsed.ok) return context.text(parsed.error, 400);
           capacity = parsed.capacity ?? UNLIMITED_CAPACITY;
         }
-        if (form.has("deadline")) {
-          const requestedDeadline = String(form.get("deadline") ?? "");
-          if (requestedDeadline && !validUtcDateTime(requestedDeadline)) {
+        if (form.has("deadlineLocal")) {
+          const parsedDeadline = parseDeadlineInput(form.get("deadlineLocal"), form.get("deadlineOffset"));
+          if (!parsedDeadline.ok) {
             return context.text("締切日時を確認してください。", 400);
           }
-          deadline = requestedDeadline || null;
+          deadline = parsedDeadline.deadline;
         }
       }
       if (settings) {
-        await db.update(campaignLimits).set({ capacity, deadline })
-          .where(eq(campaignLimits.campaignId, id));
+        const updated = await db.all<{ campaign_id: string }>(sql`
+          UPDATE campaign_limits SET capacity = ${capacity}, deadline = ${deadline}
+          WHERE campaign_id = ${id}
+            AND (SELECT count(*) FROM applications WHERE campaign_id = ${id}) <= ${capacity}
+          RETURNING campaign_id`);
+        if (updated.length === 0) {
+          return context.text(capacityConflictMessage, 400);
+        }
       } else {
-        await db.insert(campaignLimits).values({ campaignId: id, capacity, deadline });
+        const inserted = await db.all<{ campaign_id: string }>(sql`
+          INSERT INTO campaign_limits (campaign_id, capacity, deadline)
+          SELECT ${id}, ${capacity}, ${deadline}
+          WHERE (SELECT count(*) FROM applications WHERE campaign_id = ${id}) <= ${capacity}
+          RETURNING campaign_id`);
+        if (inserted.length === 0) {
+          return context.text(capacityConflictMessage, 400);
+        }
       }
     }
     await db.update(campaigns).set(values).where(eq(campaigns.id, id));

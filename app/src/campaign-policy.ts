@@ -39,13 +39,23 @@ export function parseCapacityInput(value: unknown, receivedCount: number): Capac
 /** Convert an HTML datetime-local value using the browser's local UTC offset. */
 export function localDateTimeToUtc(value: string, offsetMinutes: number): string | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
-  if (!match || !Number.isInteger(offsetMinutes)) return null;
+  if (!match || !Number.isInteger(offsetMinutes) || Math.abs(offsetMinutes) > 24 * 60) return null;
   const [, year, month, day, hour, minute] = match;
   const local = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute)));
   if (local.getUTCFullYear() !== Number(year) || local.getUTCMonth() !== Number(month) - 1
     || local.getUTCDate() !== Number(day) || local.getUTCHours() !== Number(hour)
     || local.getUTCMinutes() !== Number(minute)) return null;
   return new Date(local.getTime() + offsetMinutes * 60_000).toISOString().slice(0, 19).replace("T", " ");
+}
+
+export type DeadlineInputResult = { ok: true; deadline: string | null } | { ok: false };
+
+export function parseDeadlineInput(localValue: unknown, offsetValue: unknown): DeadlineInputResult {
+  if (localValue === "") return { ok: true, deadline: null };
+  if (typeof localValue !== "string" || typeof offsetValue !== "string"
+    || !/^-?\d+$/.test(offsetValue)) return { ok: false };
+  const deadline = localDateTimeToUtc(localValue, Number(offsetValue));
+  return deadline ? { ok: true, deadline } : { ok: false };
 }
 
 export function validUtcDateTime(value: string): boolean {
