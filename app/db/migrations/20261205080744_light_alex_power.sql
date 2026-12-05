@@ -66,5 +66,17 @@ CREATE TABLE `mail_settings` (
 	FOREIGN KEY (`campaign_id`) REFERENCES `campaigns`(`id`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint
+CREATE TABLE `shipments` (
+	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+	`application_id` integer NOT NULL,
+	`carrier` text NOT NULL,
+	`tracking_number` text,
+	`status` text DEFAULT 'pending' NOT NULL,
+	`created_at` text DEFAULT (datetime('now')) NOT NULL,
+	`issued_at` text,
+	`notified_at` text,
+	FOREIGN KEY (`application_id`) REFERENCES `applications`(`id`) ON UPDATE no action ON DELETE no action
+);
+--> statement-breakpoint
 -- 初期データ（構成プログラムが追記）
 INSERT INTO campaigns (id, name, status, status_flow) VALUES ('default', '申込受付', 'open', NULL);

@@ -21,7 +21,25 @@ export interface FormField {
   maxLength?: number;
   options?: string[];
   width: "full" | "half";
+  role?: FieldRole;
 }
+
+export type FieldRole =
+  | "recipient_name"
+  | "recipient_kana"
+  | "postal_code"
+  | "address1"
+  | "address2"
+  | "phone";
+
+export const FIELD_ROLE_LABEL: Record<FieldRole, string> = {
+  recipient_name: "お届け先の氏名",
+  recipient_kana: "氏名のフリガナ",
+  postal_code: "郵便番号",
+  address1: "住所（都道府県・市区町村・番地）",
+  address2: "建物名・部屋番号",
+  phone: "電話番号",
+};
 
 export const DEFAULT_FIELDS: FormField[] = [
   {
@@ -81,10 +99,34 @@ export function validateFields(fields: unknown): ValidationResult {
   const errors: string[] = [];
   const keys = new Set<string>();
   fields.forEach((field, index) => validateField(field, index, keys, errors));
+  validateRoles(fields as Partial<FormField>[], errors);
   validateEmailField(fields, errors);
   validateHalfWidthGroups(fields, errors);
 
   return errors.length > 0 ? { ok: false, errors } : { ok: true };
+}
+
+function validateRoles(fields: Partial<FormField>[], errors: string[]) {
+  const roles = new Set<string>();
+  for (const [index, field] of fields.entries()) {
+    if (field.role === undefined) continue;
+    if (!(field.role in FIELD_ROLE_LABEL)) {
+      errors.push(`${index + 1}番目の配送での役割が正しくありません。`);
+      continue;
+    }
+    if (roles.has(field.role)) {
+      errors.push(`配送での役割「${FIELD_ROLE_LABEL[field.role as FieldRole]}」は1つだけ設定できます。`);
+    }
+    roles.add(field.role);
+    const valid = field.role === "postal_code"
+      ? field.type === "postal_code" || field.type === "text"
+      : field.role === "phone"
+        ? field.type === "tel" || field.type === "text"
+        : field.type === "text";
+    if (!valid) {
+      errors.push(`${index + 1}番目の項目の型は、配送での役割に合っていません。`);
+    }
+  }
 }
 
 function validateField(raw: unknown, index: number, keys: Set<string>, errors: string[]) {

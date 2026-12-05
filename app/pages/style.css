@@ -1,4 +1,12 @@
 /* デザイントークン。ライト／ダークは変数の差し替えだけで成立させる */
+.shipping-page { max-width: 760px; }
+.shipping-page section { margin: 2rem 0; }
+.shipping-page form { display: grid; gap: .9rem; }
+.shipping-page form > label { display: grid; gap: .35rem; }
+.shipping-page input, .shipping-page select { max-width: 100%; min-height: 2.7rem; }
+.shipping-page fieldset { display: grid; gap: .5rem; }
+.shipping-choice { display: flex; align-items: center; gap: .6rem; }
+.shipping-choice input { min-height: auto; }
 :root {
   --text: #1d1d22;
   --text-muted: #5c5c66;

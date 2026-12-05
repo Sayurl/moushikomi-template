@@ -23,6 +23,11 @@ export const manifest: ModuleManifest = {
   ],
   seed: (inputs, quote) => [
     // statusFlow は利用者の入力ではなく、構成プログラムがプリセットから入れる
-    `INSERT INTO campaigns (id, name, status, status_flow) VALUES ('default', ${quote(inputs.campaignName)}, 'open', ${quote(inputs.statusFlow || null)});`,
+    `INSERT INTO campaigns (id, name, status, status_flow) `
+      + `VALUES ('default', ${quote(inputs.campaignName)}, 'open', ${quote(inputs.statusFlow || null)});`,
+    ...(inputs.formFields ? [
+      `INSERT INTO form_revisions (campaign_id, status, fields, content_hash, published_at) `
+        + `VALUES ('default', 'published', ${quote(inputs.formFields)}, 'preset', datetime('now'));`,
+    ] : []),
   ],
 };
