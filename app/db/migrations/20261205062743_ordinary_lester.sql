@@ -17,5 +17,11 @@ CREATE TABLE `campaigns` (
 	`created_at` text DEFAULT (datetime('now')) NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE `_instance_state` (
+	`path` text PRIMARY KEY NOT NULL,
+	`content` text NOT NULL,
+	`updated_at` text DEFAULT (datetime('now')) NOT NULL
+);
+--> statement-breakpoint
 -- 初期データ（構成プログラムが追記）
 INSERT INTO campaigns (id, name, status) VALUES ('default', '申込受付', 'open');

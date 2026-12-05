@@ -92,6 +92,16 @@
 
       <section data-panel="preset">
         <div id="instances"></div>
+        <details id="restore-box">
+          <summary>別の PC で作った申込フォームを、この PC で開く</summary>
+          <div class="field" style="margin-top: 12px">
+            <label for="restore-link">管理画面のリンク</label>
+            <input type="password" id="restore-link" autocomplete="off" spellcheck="false" placeholder="https://〜/admin?key=〜" />
+            <p class="help">公開したときに保存した「管理画面のリンク」を貼り付けてください。設定は Cloudflare 上に預けてあるので、そこから取り戻します。</p>
+            <p class="error" id="restore-error"></p>
+            <button id="restore">取り戻す</button>
+          </div>
+        </details>
         <h2>何に使いますか？</h2>
         <div class="presets" id="presets"></div>
         <div class="actions"><button class="primary" id="to-inputs">次へ</button></div>
@@ -131,6 +141,11 @@
         <div class="box ok" id="compose-done">準備ができました。</div>
         <p>「公開する」を押すと、Cloudflare（フォームを置く場所）への公開が始まります。</p>
         <p class="help">初めてのときは、ブラウザで Cloudflare のログイン画面が開きます。ログインして、表示された内容を確認のうえ「許可」を押してください。Cloudflare のアカウントをまだ持っていない場合は、その画面から無料で作れます。</p>
+        <div class="field" id="update-link-box" hidden>
+          <label for="update-link">管理画面のリンク</label>
+          <input type="password" id="update-link" autocomplete="off" spellcheck="false" placeholder="https://〜/admin?key=〜" />
+          <p class="help">公開済みの申込フォームを更新するときは、保存してある管理画面のリンクを貼り付けてください（設定を Cloudflare 上に預け直すのに使います。リンクは保存しません）。</p>
+        </div>
         <div class="actions"><button class="primary" id="deploy">公開する</button></div>
         <div class="box" id="login-box" hidden>
           Cloudflare のログイン画面が開かないときは、こちらを開いてください。<br />

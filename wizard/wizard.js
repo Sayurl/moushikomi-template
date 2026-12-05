@@ -15,6 +15,8 @@ const state = {
   updating: false,
   /** 更新のとき、すでに有効だった機能。その入力は初期値にしか使われないので、変えられないようにする */
   lockedModules: new Set(),
+  /** 公開済みの店舗を更新するときの管理画面リンク（メモリにだけ持つ） */
+  adminLink: "",
 };
 
 async function api(path, body) {
@@ -157,21 +159,24 @@ async function renderInstances() {
     el("p", { class: "help", text: "機能を足したり、新しい版にしたりするときはこちら。申込のデータはそのまま残ります。" }),
     ...list.map((inst) => {
       const button = el("button", { type: "button" }, `${inst.inputs.campaignName ?? inst.workerName}（${inst.deployedUrl}）`);
-      button.onclick = () => {
-        state.updating = true;
-        state.presetId = inst.presetId;
-        state.extraModules = new Set(inst.extraModules);
-        state.inputs = { ...inst.inputs };
-        state.workerName = inst.workerName;
-        const preset = state.catalog.presets.find((p) => p.id === inst.presetId);
-        state.lockedModules = new Set([...(preset?.modules ?? []).map((m) => m.id), ...inst.extraModules]);
-        renderInputs();
-        show("inputs");
-      };
+      button.onclick = () => enterUpdate(inst);
       return el("div", { class: "actions" }, button);
     }),
     el("h2", { text: "新しく作る" }),
   );
+}
+
+/** 公開済みの店舗の更新に入る（前回の内容を読み込む） */
+function enterUpdate(inst) {
+  state.updating = true;
+  state.presetId = inst.presetId;
+  state.extraModules = new Set(inst.extraModules);
+  state.inputs = { ...inst.inputs };
+  state.workerName = inst.workerName;
+  const preset = state.catalog.presets.find((p) => p.id === inst.presetId);
+  state.lockedModules = new Set([...(preset?.modules ?? []).map((m) => m.id), ...inst.extraModules]);
+  renderInputs();
+  show("inputs");
 }
 
 function renderInputs(fieldErrors = {}) {
@@ -372,13 +377,17 @@ async function main() {
       return;
     }
     $("log").textContent = result.log;
+    $("update-link-box").hidden = !state.updating;
+    $("update-link").value = state.adminLink;
     show("deploy");
   };
   $("deploy").onclick = async () => {
     $("deploy").disabled = true;
     $("deploy").textContent = "公開しています…";
     for (const id of ["done-box", "fail-box", "admin-box"]) $(id).hidden = true;
-    const { status, data: result } = await api("/api/deploy", { workerName: state.workerName });
+    if (state.updating) state.adminLink = $("update-link").value.trim();
+    const { status, data: result } = await api("/api/deploy", { workerName: state.workerName, adminLink: state.adminLink });
+    if (result.needAdminLink) $("update-link-box").hidden = false;
     if (status !== 202) {
       $("deploy").disabled = false;
       $("deploy").textContent = "公開する";
@@ -394,6 +403,21 @@ async function main() {
   $("input-send").onclick = () => {
     sendInput({ text: $("input-text").value });
     $("input-text").value = "";
+  };
+  $("restore").onclick = async () => {
+    $("restore-error").textContent = "";
+    $("restore").disabled = true;
+    $("restore").textContent = "取り戻しています…";
+    const { status, data: result } = await api("/api/restore", { adminLink: $("restore-link").value });
+    $("restore").disabled = false;
+    $("restore").textContent = "取り戻す";
+    if (status !== 200) {
+      $("restore-error").textContent = result.error ?? "取り戻せませんでした";
+      return;
+    }
+    state.adminLink = result.adminLink;
+    $("restore-link").value = "";
+    enterUpdate({ ...result.instance, extraModules: result.instance.extraModules ?? [] });
   };
   $("admin-copy").onclick = () => navigator.clipboard.writeText($("admin-link").href);
   $("admin-regenerate").onclick = async () => {

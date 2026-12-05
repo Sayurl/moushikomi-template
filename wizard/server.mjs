@@ -90,7 +90,83 @@ async function issueAdminLink(workerName, appUrl) {
   const key = newAdminKey();
   const put = await runVoidCli(workerName, ["secret", "put", "ADMIN_KEY"], key);
   if (!put.ok) return { ok: false, output: put.output };
-  return { ok: true, url: `${appUrl}/admin?key=${key}` };
+  writeInstance(workerName, { adminKeyIssued: true });
+  return { ok: true, url: `${appUrl}/admin?key=${key}`, key };
+}
+
+/** 管理画面のリンク（https://…/admin?key=…）から、店舗のアドレスと合鍵を取り出す */
+function parseAdminLink(link) {
+  let url;
+  try {
+    url = new URL(String(link ?? "").trim());
+  } catch {
+    return null;
+  }
+  const key = url.searchParams.get("key");
+  if (url.protocol !== "https:" || url.pathname !== "/admin" || !key) return null;
+  return { origin: url.origin, key };
+}
+
+/** 店舗に預ける状態（ワークスペースからの相対パス → 中身）。秘密値は含めない */
+function collectState(workerName) {
+  const ws = workspaceDir(workerName);
+  const files = { "instance.json": readFileSync(join(ws, "instance.json"), "utf8") };
+  const lock = join(ws, "app/void.lock.json");
+  if (existsSync(lock)) files["app/void.lock.json"] = readFileSync(lock, "utf8");
+  for (const sub of ["app/db/migrations", "app/db/migrations/meta"]) {
+    const dir = join(ws, sub);
+    if (!existsSync(dir)) continue;
+    for (const f of readdirSync(dir)) {
+      if (/^[A-Za-z0-9_.-]+\.(sql|json)$/.test(f) && (sub.endsWith("meta") ? f.endsWith(".json") : f.endsWith(".sql"))) {
+        files[`${sub}/${f}`] = readFileSync(join(dir, f), "utf8");
+      }
+    }
+  }
+  return files;
+}
+
+/** 状態を店舗の D1（/admin/instance-state）へ預ける */
+async function uploadState(workerName, origin, key) {
+  const res = await fetch(`${origin}/admin/instance-state`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ files: collectState(workerName) }),
+  }).catch(() => null);
+  return Boolean(res?.ok);
+}
+
+const ALLOWED_STATE_PATH =
+  /^(instance\.json|app\/void\.lock\.json|app\/db\/migrations\/[A-Za-z0-9_.-]+\.sql|app\/db\/migrations\/meta\/[A-Za-z0-9_.-]+\.json)$/;
+
+/** 店舗から状態を取り戻し、ワークスペースを作り直す（別の PC で開くとき） */
+async function restoreState(adminLink) {
+  const parsed = parseAdminLink(adminLink);
+  if (!parsed) throw new Error("管理画面のリンクの形が正しくありません（https://…/admin?key=… の形）");
+  const res = await fetch(`${parsed.origin}/admin/instance-state`, { headers: { Authorization: `Bearer ${parsed.key}` } }).catch(() => null);
+  if (!res) throw new Error("申込フォームに接続できませんでした");
+  if (res.status === 403) throw new Error("管理画面のリンクが正しくないか、古くなっています");
+  if (!res.ok) throw new Error(`状態を取り戻せませんでした（${res.status}）`);
+  const { files } = await res.json();
+  if (!files?.["instance.json"]) throw new Error("この申込フォームには、まだ状態が預けられていません");
+  const instance = JSON.parse(files["instance.json"]);
+  const ws = workspaceDir(instance.workerName);
+  for (const [path, content] of Object.entries(files)) {
+    if (!ALLOWED_STATE_PATH.test(path) || path.includes("..") || typeof content !== "string") continue;
+    const target = join(ws, path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content);
+  }
+  // コードは手元のテンプレートから組み直す（記録された構成のまま。公開済みなので差分のみ）
+  await compose({
+    outDir: ws,
+    presetId: instance.presetId,
+    extraModules: instance.extraModules ?? [],
+    inputs: instance.inputs ?? {},
+    workerName: instance.workerName,
+    log: () => {},
+  });
+  writeInstance(instance.workerName, { deployedUrl: instance.deployedUrl ?? parsed.origin, adminKeyIssued: true });
+  return { instance: readInstance(instance.workerName), adminLink: String(adminLink).trim() };
 }
 
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\r/g;
@@ -106,7 +182,7 @@ function classifyUrl(url) {
   return null;
 }
 
-function startDeploy(workerName) {
+function startDeploy(workerName, adminLink) {
   const appDir = workspaceApp(workerName);
   if (!existsSync(appDir)) throw new Error("先に構成を組み立ててください");
   // Void のブラウザログインは対話端末を要求するので、疑似端末越しに起動する。
@@ -159,12 +235,28 @@ function startDeploy(workerName) {
       }
       if (code === 0) {
         pendingSecrets.delete(workerName);
-        const admin = await issueAdminLink(workerName, job.appUrl);
-        if (admin.ok) emit({ type: "admin", url: admin.url });
-        else {
-          emit({ type: "line", line: "✗ 管理画面の合鍵の設定に失敗しました" });
-          for (const l of admin.output.split("\n").filter(Boolean)) emit({ type: "line", line: l });
-          code = 1;
+        let key = parseAdminLink(adminLink)?.key ?? null;
+        if (!readInstance(workerName)?.adminKeyIssued) {
+          // 初回の公開：管理画面の合鍵を作る（以後の公開では作り直さない。保存したリンクが使え続ける）
+          const admin = await issueAdminLink(workerName, job.appUrl);
+          if (admin.ok) {
+            emit({ type: "admin", url: admin.url });
+            key = admin.key;
+          } else {
+            emit({ type: "line", line: "✗ 管理画面の合鍵の設定に失敗しました" });
+            for (const l of admin.output.split("\n").filter(Boolean)) emit({ type: "line", line: l });
+            code = 1;
+          }
+        }
+        // 店舗の状態をクラウド側（店舗自身の D1）へ預ける。PC は使い捨てにする
+        if (code === 0) {
+          const saved = key ? await uploadState(workerName, job.appUrl, key) : false;
+          const line = saved
+            ? "✓ この申込フォームの設定を、Cloudflare 上に預けました"
+            : "✗ 設定を Cloudflare 上に預けられませんでした（管理画面のリンクを入れて、もう一度公開してください）";
+          job.lines.push(line);
+          emit({ type: "line", line });
+          if (!saved) code = 1;
         }
       }
     }
@@ -295,7 +387,12 @@ const server = createServer(async (req, res) => {
       if (job?.state === "running") return send(res, 409, { error: "すでに公開の処理中です" });
       const body = await readJson(req);
       try {
-        startDeploy(String(body.workerName ?? ""));
+        const name = String(body.workerName ?? "");
+        const adminLink = typeof body.adminLink === "string" ? body.adminLink : "";
+        if (readInstance(name)?.adminKeyIssued && !parseAdminLink(adminLink)) {
+          return send(res, 400, { error: "公開済みの申込フォームの更新には、保存してある管理画面のリンクが必要です", needAdminLink: true });
+        }
+        startDeploy(name, adminLink);
       } catch (e) {
         return send(res, 400, { error: e.message });
       }
@@ -312,6 +409,17 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { ok: true });
     }
 
+    if (req.method === "POST" && url.pathname === "/api/restore") {
+      if (job?.state === "running") return send(res, 409, { error: "公開の処理中です" });
+      const body = await readJson(req);
+      try {
+        const restored = await restoreState(body.adminLink);
+        return send(res, 200, { ok: true, ...restored });
+      } catch (e) {
+        return send(res, 400, { error: e.message });
+      }
+    }
+
     if (req.method === "POST" && url.pathname === "/api/admin-link") {
       if (job?.state === "running") return send(res, 409, { error: "公開の処理中です" });
       const body = await readJson(req);
@@ -319,7 +427,9 @@ const server = createServer(async (req, res) => {
       const appUrl = readInstance(workerName)?.deployedUrl;
       if (!appUrl) return send(res, 400, { error: "まだ公開されていません" });
       const admin = await issueAdminLink(workerName, appUrl);
-      return admin.ok ? send(res, 200, { ok: true, url: admin.url }) : send(res, 500, { error: "管理画面の合鍵の設定に失敗しました", log: admin.output });
+      if (!admin.ok) return send(res, 500, { error: "管理画面の合鍵の設定に失敗しました", log: admin.output });
+      await uploadState(workerName, appUrl, admin.key);
+      return send(res, 200, { ok: true, url: admin.url });
     }
 
     if (req.method === "GET" && url.pathname === "/api/deploy/events") {

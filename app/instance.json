@@ -1,5 +1,6 @@
 {
   "presetId": "simple",
+  "extraModules": [],
   "modules": [
     "core"
   ],

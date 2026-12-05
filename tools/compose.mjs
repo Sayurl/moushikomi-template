@@ -295,7 +295,8 @@ export async function compose({
   }
 
   // 4. 記録（次に組み直すときの差分の基準）
-  const instance = { presetId, extraModules, modules: manifests.map((m) => m.id), inputs: values, workerName };
+  // 公開の記録（deployedUrl、合鍵の発行済みなど）は引き継ぐ
+  const instance = { ...(previous ?? {}), presetId, extraModules, modules: manifests.map((m) => m.id), inputs: values, workerName };
   writeFileSync(instanceFile, `${JSON.stringify(instance, null, 2)}\n`);
   return { appDir, workspace, instance, migrations: created };
 }

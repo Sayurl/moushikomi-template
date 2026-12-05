@@ -71,6 +71,13 @@ export default defineMiddleware(async (c, next) => {
       return new Response(null, { status: 303, headers });
     }
 
+    // セットアップウィザード（プログラム）からの呼び出しは Authorization: Bearer <合鍵>。URL に鍵を載せない
+    const authorization = c.req.header("Authorization") ?? "";
+    if (authorization.startsWith("Bearer ")) {
+      if (!constantTimeEqual(authorization.slice(7), adminKey)) return forbidden("key");
+      return continueAdmin(c, next);
+    }
+
     const cookie = readCookie(c.req.header("Cookie") ?? null);
     if (!(await verifySessionValue(adminKey, cookie))) return forbidden("key");
     return continueAdmin(c, next);

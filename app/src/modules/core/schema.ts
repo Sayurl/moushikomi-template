@@ -27,3 +27,15 @@ export const applications = sqliteTable("applications", {
   email: text("email").notNull(),
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
 });
+
+/**
+ * 店舗の状態（構成の記録・リソース ID・マイグレーション一式）の預け先。
+ * 正はクラウド側に置き、利用者の PC は使い捨てにする（DESIGN_NOTES の復旧の設計）。
+ * セットアップウィザードが公開のたびに預け、別の PC では管理画面のリンクから取り戻す。秘密値は入れない。
+ */
+export const instanceState = sqliteTable("_instance_state", {
+  /** ワークスペースからの相対パス（instance.json、app/void.lock.json、app/db/migrations/...） */
+  path: text("path").primaryKey(),
+  content: text("content").notNull(),
+  updatedAt: text("updated_at").notNull().default(sql`(datetime('now'))`),
+});
