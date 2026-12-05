@@ -5,6 +5,7 @@ import { db, eq } from "void/db";
 import { acceptApplication, describeCampaign, publicModuleConfig } from "../src/accept";
 import { CAMPAIGN_ID, publishedFields } from "../src/form/revisions";
 import { buildSchema } from "../src/form/fields";
+import { modules } from "../src/composition.generated";
 
 export type Props = InferProps<typeof loader>;
 
@@ -16,6 +17,7 @@ export const loader = defineHandler(async () => {
       notes: [] as string[],
       moduleConfig: {} as Record<string, unknown>,
       fields: await publishedFields(),
+      buyer: null,
     };
   }
   return {
@@ -23,6 +25,7 @@ export const loader = defineHandler(async () => {
     notes: await describeCampaign(CAMPAIGN_ID),
     moduleConfig: publicModuleConfig(),
     fields: await publishedFields(),
+    buyer: await modules.find((module) => module.manifest.id === "buyers")?.buyerInfo?.(CAMPAIGN_ID) ?? null,
   };
 });
 

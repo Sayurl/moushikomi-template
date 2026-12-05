@@ -1,4 +1,4 @@
-import { twoFactorTable, userTable } from "@auth-schema";
+import { twoFactorTable, userTable } from "../../.void/better-auth-schema";
 import { defineHandler } from "void";
 import { getAuth } from "void/auth";
 import { and, db, eq, sql } from "void/db";

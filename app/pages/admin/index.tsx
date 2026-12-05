@@ -15,7 +15,7 @@ const FLOW_CHOICES = [
 ] as const;
 
 /** 管理画面：申込一覧。1申込 = 1行。狭い画面では行がカード状に縦積みになる */
-export default function AdminListPage({ campaign, notes, applications, fields, statusFlow, actor }: Props) {
+export default function AdminListPage({ campaign, notes, applications, fields, statusFlow, actor, buyerMode, buyersEnabled }: Props) {
   const payloadFields = fields.filter((field: FormField) => field.type !== "email");
   const currentKeys = new Set(payloadFields.map(field => field.key));
   const rowPayloadKeys = applications.flatMap(application => {
@@ -79,6 +79,7 @@ export default function AdminListPage({ campaign, notes, applications, fields, s
         {actor.kind === "user" && <a className="button-link" href="/admin/account/2fa">2段階認証</a>}
       </p>
       {actor.capabilities.includes("settings.manage") && <FlowSelect flow={statusFlow} />}
+      {buyersEnabled && actor.capabilities.includes("settings.manage") && <BuyerModeSelect mode={buyerMode} />}
       {applications.length === 0 ? (
         <p className="notice">まだ申込はありません。</p>
       ) : (
@@ -88,6 +89,7 @@ export default function AdminListPage({ campaign, notes, applications, fields, s
               <th scope="col">受付番号</th>
               <th scope="col">受付日時</th>
               <th scope="col">状態</th>
+              {buyersEnabled && <th scope="col">申込者</th>}
               <th scope="col">メールアドレス</th>
               {columns.map((f) => (
                 <th scope="col" key={f.key}>
@@ -106,6 +108,7 @@ export default function AdminListPage({ campaign, notes, applications, fields, s
                     ? <StatusSelect id={a.id} status={a.status} flow={statusFlow} />
                     : STATUS_LABEL[a.status as Status] ?? a.status}
                 </td>
+                {buyersEnabled && <td data-label="申込者">{a.buyerLinked ? "会員" : "ゲスト"}</td>}
                 <td data-label="メールアドレス">{a.email}</td>
                 {columns.map((f) => (
                   <td data-label={f.label} key={f.key} className="cell-text">
@@ -152,6 +155,29 @@ function StatusSelect({ id, status, flow }: { id: number; status: string; flow: 
       {error && <span className="field-error">{error}</span>}
     </span>
   );
+}
+
+function BuyerModeSelect({ mode }: { mode: "guest" | "required" }) {
+  const [value, setValue] = useState(mode);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  return <label className="flow-select">申込方法
+    <select value={value} disabled={saving} onChange={async (event) => {
+      const next = event.target.value as "guest" | "required";
+      setSaving(true); setError("");
+      try {
+        const response = await fetch("/admin/buyers-settings", {
+          method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: next }),
+        });
+        if (!response.ok) throw new Error("保存できませんでした。");
+        setValue(next);
+      } catch { setError("保存できませんでした。"); }
+      finally { setSaving(false); }
+    }}>
+      <option value="guest">ゲスト可</option><option value="required">会員必須</option>
+    </select>{error && <span className="field-error">{error}</span>}
+  </label>;
 }
 
 /** キャンペーンで使う状態の流れを選ぶ（使わない状態は一覧の選択肢から消える） */

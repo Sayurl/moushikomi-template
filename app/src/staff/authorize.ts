@@ -32,7 +32,8 @@ export async function resolveActor(c: CloudContext): Promise<Actor | null> {
     mustChangePassword?: boolean;
   };
   if (user.banned) return null;
-  const role = user.role ?? "viewer";
+  const role = user.role;
+  if (role !== "owner" && role !== "staff" && role !== "viewer") return null;
   const capabilities = capabilitiesForRole(role);
   const allLinks = await db.select().from(userPermissionSets).where(eq(userPermissionSets.userId, user.id));
   const sets = allLinks.length

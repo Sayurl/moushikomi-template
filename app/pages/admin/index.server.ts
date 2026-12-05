@@ -8,6 +8,8 @@ import { CAMPAIGN_ID, publishedFields } from "../../src/form/revisions";
 import { campaignFlow, changeStatus } from "../../src/status/change";
 import { DEFAULT_FLOWS, STATUSES } from "../../src/status/flow";
 import { isDenied, requireCapability } from "../../src/staff/authorize";
+import { modules } from "../../src/composition.generated";
+import { buyerApplications, buyerSettings } from "../../src/modules/buyers/schema";
 
 // 認証（Cloudflare Access）は前段に付ける前提。現状は無認証で一覧を返す。
 export type Props = InferProps<typeof loader>;
@@ -22,10 +24,20 @@ export const loader = defineHandler(async (c) => {
     .from(applications)
     .where(eq(applications.campaignId, CAMPAIGN_ID))
     .orderBy(desc(applications.id));
+  const buyersEnabled = modules.some((module) => module.manifest.id === "buyers");
+  const linkedIds = buyersEnabled
+    ? new Set((await db.select({ applicationId: buyerApplications.applicationId }).from(buyerApplications))
+      .map((link) => link.applicationId))
+    : new Set<number>();
+  const [buyerSetting] = buyersEnabled
+    ? await db.select().from(buyerSettings).where(eq(buyerSettings.campaignId, CAMPAIGN_ID))
+    : [];
   return {
     campaign: campaign ? { name: campaign.name, status: campaign.status } : null,
     notes: await describeCampaign(CAMPAIGN_ID),
-    applications: rows,
+    applications: rows.map((row) => ({ ...row, buyerLinked: linkedIds.has(row.id) })),
+    buyerMode: buyerSetting?.mode ?? "guest",
+    buyersEnabled,
     fields: await publishedFields(),
     statusFlow: await campaignFlow(CAMPAIGN_ID),
     actor: { kind: actor.kind, name: actor.kind === "user" ? actor.name : null, capabilities: actor.capabilities },

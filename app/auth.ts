@@ -1,6 +1,7 @@
 import { defineAuth } from "void/auth";
 import { admin, twoFactor } from "better-auth/plugins";
 import { createAccessControl } from "better-auth/plugins/access";
+import { modules } from "./src/composition.generated";
 import {
   APIError,
   createAuthMiddleware,
@@ -19,6 +20,22 @@ const disablePublicSignup = {
       matcher: (context: { path?: string }) => context.path === "/sign-up/email",
       handler: createAuthMiddleware(async () => {
         throw new APIError("FORBIDDEN", { message: "新規登録は管理者に依頼してください。" });
+      }),
+    }],
+  },
+};
+
+const forceBuyerSignup = {
+  id: "force-buyer-signup",
+  hooks: {
+    before: [{
+      matcher: (context: { path?: string }) => context.path === "/sign-up/email",
+      handler: createAuthMiddleware(async (context) => {
+        const body = context.body as Record<string, unknown>;
+        delete body.role;
+        delete body.banned;
+        delete body.banReason;
+        delete body.banExpires;
       }),
     }],
   },
@@ -59,11 +76,13 @@ const requireEnrolledAdminAccount = {
         if (!state) return;
 
         const user = state.user as typeof state.user & {
+          role?: string;
           twoFactorEnabled?: boolean;
           mustChangePassword?: boolean;
           banned?: boolean;
         };
-        if (user.banned || !user.twoFactorEnabled || user.mustChangePassword) {
+        if (!["owner", "staff", "viewer"].includes(user.role ?? "")
+          || user.banned || !user.twoFactorEnabled || user.mustChangePassword) {
           throw new APIError("FORBIDDEN", {
             message: "2段階認証と初期パスワードの設定が必要です。",
           });
@@ -92,11 +111,12 @@ export default defineAuth(({ defaults }) => ({
   },
   plugins: [
     ...(defaults.plugins ?? []),
-    disablePublicSignup,
+    ...(modules.some((module) => module.manifest.id === "buyers") ? [] : [disablePublicSignup]),
+    ...(modules.some((module) => module.manifest.id === "buyers") ? [forceBuyerSignup] : []),
     safeAuthResponses,
     requireEnrolledAdminAccount,
     admin({
-      defaultRole: "viewer",
+      defaultRole: "buyer",
       adminRoles: ["owner"],
       roles: {
         owner: accessControl.newRole({

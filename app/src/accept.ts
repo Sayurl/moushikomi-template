@@ -1,4 +1,5 @@
 import { db, sql } from "void/db";
+import { getSession } from "void/auth";
 import { modules } from "./composition.generated";
 import type { AcceptedApplication } from "./modules/server-types";
 import { newReceiptCode } from "./receipt";
@@ -16,10 +17,16 @@ export async function acceptApplication(
   campaignId: string,
   email: string,
   payload: Record<string, string>,
-  submission: { body: Record<string, unknown>; ip: string | null; origin: string },
+  submission: {
+    body: Record<string, unknown>; ip: string | null; origin: string; campaignId?: string; userId?: string;
+  },
 ): Promise<AcceptResult> {
+  const session = getSession();
+  const buyerUser = session?.user as (NonNullable<typeof session>['user'] & { role?: string; banned?: boolean }) | undefined;
+  const userId = buyerUser?.role === "buyer" && !buyerUser.banned ? buyerUser.id : undefined;
+  const context = { ...submission, campaignId, ...(userId ? { userId } : {}) };
   for (const m of modules) {
-    const reason = await m.verifySubmission?.(submission);
+    const reason = await m.verifySubmission?.(context);
     if (reason) return { ok: false, reason };
   }
 
@@ -42,12 +49,14 @@ export async function acceptApplication(
     return { ok: false, reason: "現在この申込は受け付けていません。" };
   }
 
-  const accepted: AcceptedApplication = { campaignId, applicationId: rows[0].id, receiptCode, email, payload };
+  const accepted: AcceptedApplication = {
+    campaignId, applicationId: rows[0].id, receiptCode, email, payload, ...(userId ? { userId } : {}),
+  };
   for (const m of modules) {
     try {
       await m.afterAccept?.(accepted);
     } catch (error) {
-      console.error(`[${m.manifest.id}] afterAccept failed`, error);
+      console.error(`[${m.manifest.id}] afterAccept failed`, error instanceof Error ? error.name : "UNKNOWN");
     }
   }
   let redirectTo: string | undefined;

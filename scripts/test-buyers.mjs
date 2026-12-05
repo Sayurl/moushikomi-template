@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+
+const base = process.env.BUYERS_TEST_URL ?? "http://127.0.0.1:5206";
+const adminKey = process.env.BUYERS_TEST_ADMIN_KEY;
+if (!adminKey) {
+  console.log(
+    "skip: BUYERS_TEST_ADMIN_KEY が無いので buyers の結合テストを飛ばします（"
+      + "開発サーバーに対して実行する）",
+  );
+  process.exit(0);
+}
+
+class CookieJar {
+  cookies = new Map();
+  async request(path, method = "GET", body, headers = {}) {
+    const requestHeaders = { Origin: base, ...headers };
+    if (body !== undefined && !requestHeaders["Content-Type"]) requestHeaders["Content-Type"] = "application/json";
+    if (this.cookies.size) requestHeaders.Cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+    const response = await fetch(new URL(path, base), {
+      method, headers: requestHeaders,
+      body: body === undefined ? undefined : requestHeaders["Content-Type"] === "application/json"
+        ? JSON.stringify(body) : body,
+      redirect: "manual",
+    });
+    for (const cookie of response.headers.getSetCookie()) {
+      const pair = cookie.split(";")[0]; const index = pair.indexOf("=");
+      const key = pair.slice(0, index); const value = pair.slice(index + 1);
+      if (value) this.cookies.set(key, value); else this.cookies.delete(key);
+    }
+    const text = await response.text();
+    let parsed = {};
+    try { parsed = JSON.parse(text); } catch {}
+    return { response, text, body: parsed };
+  }
+}
+
+function assertNoSecrets(text) {
+  assert.doesNotMatch(text, /"(?:password|hash|secret|token|backupCodes)"\s*:/i);
+}
+
+const marker = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+async function register(suffix) {
+  const jar = new CookieJar();
+  const result = await jar.request("/api/auth/sign-up/email", "POST", {
+    name: `buyer-${suffix}`, email: `buyer-${suffix}-${marker}@example.test`, password: "BuyerPass123!",
+    role: "owner", banned: true, banReason: "spoofed",
+  });
+  assert.equal(result.response.status, 200, `signup: ${result.response.status} ${result.text}`);
+  assertNoSecrets(result.text);
+  const session = await jar.request("/api/auth/get-session");
+  assert.equal(session.body.user?.role, "buyer");
+  assert.equal(session.body.user?.banned, false);
+  assertNoSecrets(session.text);
+  return jar;
+}
+
+const adminHeaders = { Authorization: `Bearer ${adminKey}` };
+const resetMode = await fetch(new URL("/admin/buyers-settings", base), {
+  method: "PUT", headers: { ...adminHeaders, "Content-Type": "application/json" },
+  body: JSON.stringify({ mode: "guest" }),
+});
+assert.equal(resetMode.status, 204);
+for (const suffix of ["a", "b"]) {
+  const jar = await register(suffix);
+  for (const path of ["/admin", "/admin/export", "/admin/staff", "/admin/change-password"]) {
+    const response = await jar.request(path, path.endsWith("change-password") ? "POST" : "GET",
+      path.endsWith("change-password") ? {} : undefined);
+    assert.equal(response.response.status, 403, `${path}: ${response.response.status}`);
+    assert.doesNotMatch(response.text, /申込一覧|applications-|メールアドレス/);
+  }
+  const adminApi = await jar.request("/api/auth/admin/list-users");
+  assert.equal(adminApi.response.status, 403);
+  assertNoSecrets(adminApi.text);
+}
+
+const buyerA = await register("apply-a");
+const buyerB = await register("apply-b");
+async function apply(jar, suffix) {
+  const fields = new URLSearchParams({
+    name: `買い手${suffix}`, email: `apply-${suffix}-${marker}@example.test`, message: "テスト",
+  });
+  const result = await jar.request("/", "POST", fields.toString(), {
+    "Content-Type": "application/x-www-form-urlencoded",
+  });
+  assert.ok(
+    [200, 302, 303].includes(result.response.status),
+    `apply ${suffix}: ${result.response.status} ${result.text}`,
+  );
+  const location = result.response.headers.get("location") ?? "";
+  return decodeURIComponent(location.match(/[?&]no=([^&]+)/)?.[1] ?? "");
+}
+const receiptA = await apply(buyerA, "A");
+const receiptB = await apply(buyerB, "B");
+assert.ok(receiptA && receiptB && receiptA !== receiptB, "applications should receive distinct public receipt codes");
+const guestReceipt = await apply(new CookieJar(), "guest");
+assert.ok(guestReceipt);
+const pageA = await buyerA.request("/account");
+assert.match(pageA.text, new RegExp(receiptA));
+assert.doesNotMatch(pageA.text, new RegExp(receiptB));
+assert.doesNotMatch(pageA.text, new RegExp(guestReceipt));
+assert.equal((await buyerA.request(`/account/applications/${encodeURIComponent(receiptB)}`)).response.status, 404);
+assertNoSecrets(pageA.text);
+
+const adminPage = await fetch(new URL("/admin", base), { headers: adminHeaders });
+assert.equal(adminPage.status, 200);
+const beforeDelete = await adminPage.text();
+assert.match(beforeDelete, /会員/);
+const changeMode = await fetch(new URL("/admin/buyers-settings", base), {
+  method: "PUT", headers: { ...adminHeaders, "Content-Type": "application/json" },
+  body: JSON.stringify({ mode: "required" }),
+});
+assert.equal(changeMode.status, 204);
+const guestReject = await fetch(new URL("/", base), {
+  method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+  body: new URLSearchParams({ name: "guest", email: `guest-${marker}@example.test`, message: "test" }),
+});
+assert.equal(guestReject.status, 409);
+assert.match(await guestReject.text(), /会員ログイン/);
+const guestAdminList = await fetch(new URL("/admin", base), { headers: adminHeaders });
+assert.doesNotMatch(
+  await guestAdminList.text(),
+  new RegExp(`"guest-${marker}@example\\.test"`),
+);
+
+const deletion = await buyerA.request("/account/delete", "POST");
+assert.equal(deletion.response.status, 204);
+const deletedSession = await buyerA.request("/api/auth/get-session");
+assert.equal(deletedSession.body, null);
+const inaccessible = await buyerA.request("/account");
+assert.doesNotMatch(inaccessible.text, new RegExp(receiptA));
+const afterDelete = await fetch(new URL("/admin", base), { headers: adminHeaders });
+assert.equal(afterDelete.status, 200);
+assert.match(await afterDelete.text(), new RegExp(receiptA));
+
+console.log("buyers security and ownership checks passed");
