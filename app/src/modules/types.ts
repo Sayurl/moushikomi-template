@@ -11,7 +11,7 @@
 export interface ModuleInput {
   key: string;
   label: string;
-  type: "text" | "number" | "datetime";
+  type: "text" | "email" | "number" | "datetime";
   required: boolean;
   help?: string;
   /** Deploy ボタン経路など、入力が無いときに使う既定値 */

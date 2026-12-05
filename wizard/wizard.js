@@ -88,7 +88,7 @@ function renderPresets() {
 // 2. 入力
 function inputField(input, error) {
   const id = `in-${input.key}`;
-  const type = input.type === "datetime" ? "datetime-local" : input.type === "number" ? "number" : "text";
+  const type = { datetime: "datetime-local", number: "number", email: "email" }[input.type] ?? "text";
   const field = el("input", {
     id,
     type,
@@ -168,6 +168,7 @@ function collectInputs() {
     state.inputs[input.key] = value;
     if (input.required && !value) errors[input.key] = `${input.label}を入力してください`;
     if (input.type === "number" && value && !/^[1-9]\d*$/.test(value)) errors[input.key] = `${input.label}は1以上の整数で入力してください`;
+    if (input.type === "email" && value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) errors[input.key] = `${input.label}の形式が正しくありません`;
   }
   for (const secret of allSecrets()) {
     const node = $(`sec-${secret.key}`);

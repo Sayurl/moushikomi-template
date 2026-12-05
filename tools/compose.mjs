@@ -77,6 +77,9 @@ export function validateInputs(manifests, raw, { useDefaults = false } = {}) {
         continue;
       }
       if (input.type === "text" && v.length > 200) errors[input.key] = `${input.label}は200文字以内で入力してください`;
+      if (input.type === "email" && (v.length > 254 || !/^[^\s@<>()"',;]+@[^\s@<>()"',;]+\.[^\s@<>()"',;]+$/.test(v))) {
+        errors[input.key] = `${input.label}の形式が正しくありません`;
+      }
       if (input.type === "number" && !/^[1-9]\d{0,6}$/.test(v)) errors[input.key] = `${input.label}は1以上の整数で入力してください`;
       if (input.type === "datetime" && !DATETIME_UTC.test(v)) errors[input.key] = `${input.label}の形式が正しくありません`;
       values[input.key] = v;
@@ -275,7 +278,7 @@ export async function compose({
 }
 
 // CLI
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
   const opts = { inputs: {} };
   for (let i = 0; i < args.length; i++) {
