@@ -10,10 +10,11 @@ const TRACKING: Record<string, { name: string; url: string }> = {
   japanpost: { name: "日本郵便", url: "https://trackings.post.japanpost.jp/services/srv/search/" },
 };
 
-const shipping: ServerModule = {
-  manifest,
-  async onStatusChange({ campaignId, applicationId, to }) {
-    if (to !== "shipped") return;
+/**
+ * 送り状番号が入った（issued の）出荷について、発送のお知らせを送る。成功したら notified にする。
+ * 状態が発送済になったとき（onStatusChange）と、発送済の申込に2回目以降の出荷を取り込んだとき（分割発送）に呼ぶ
+ */
+export async function notifyIssuedShipments(campaignId: string, applicationId: number): Promise<void> {
     const [app] = await db.select().from(applications).where(and(
       eq(applications.id, applicationId), eq(applications.campaignId, campaignId),
     ));
@@ -43,6 +44,12 @@ const shipping: ServerModule = {
       await db.update(shipments).set({ status: "notified", notifiedAt: new Date().toISOString() })
         .where(and(eq(shipments.applicationId, applicationId), eq(shipments.status, "issued")));
     }
+}
+
+const shipping: ServerModule = {
+  manifest,
+  async onStatusChange({ campaignId, applicationId, to }) {
+    if (to === "shipped") await notifyIssuedShipments(campaignId, applicationId);
   },
 };
 

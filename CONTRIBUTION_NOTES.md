@@ -106,6 +106,12 @@ Void も Deploy to Cloudflare も、やっていることは同じで、組み�
 | `void secret put` の行き先は `.void/project.json` の platform で決まり、`--platform` が無い。`void deploy --platform cloudflare` だけでは記録されず、secret は Void Platform 宛てになって失敗した | 構成プログラムがワークスペースに `{"platform":"cloudflare"}` を書く | `deploy --platform` の選択を記録する。または `secret put` にも `--platform` を足す |
 | 1回目の公開では `workers_dev` / `preview_urls` / `routes` が設定に書かれない。そのあと `secret put` で作られた版には Void のメタデータが無い。2回目の `void deploy` は「ダッシュボードで管理された経路・公開設定」とみなし、`traffic-preservation-unavailable` で止まった（`@void/deploy-cloudflare` の `resolvePreservedTraffic`） | 構成プログラムが `workers_dev: true`、`preview_urls: true`、`routes: []` を必ず明示する | 初回の公開で使った値を設定かメタデータに固定する。secret だけの版でもメタデータを引き継ぐ |
 
+### 10. 破壊的なマイグレーションの判定（2026-12-05）
+
+| 観測 | パッケージ側の対応 | 上流への提案 |
+|---|---|---|
+| `void db migrate`／`void deploy` は、`INSERT OR REPLACE` と「最上位に `WHERE` の無い `UPDATE … SET`」を破壊的とみなし、`-- void:allow-destructive` が無ければ止める。SQLite の upsert（`INSERT … ON CONFLICT … DO UPDATE SET …`）も後者に当たり、行を消さない初期データの投入まで止まった | 初期データは `ON CONFLICT(…) DO UPDATE SET … WHERE <表>.<主キー> = excluded.<主キー>` と書く（判定を通り、意味も変わらない） | upsert の `DO UPDATE` を「範囲の限られた更新」として扱う。また、文の分割が `;` の単純な分割なので、文字列リテラル中の `;` で誤判定しうる |
+
 ### Void に任せたままのもの
 
 アプリのルーティング（Pages）、サーバー側の loader / action と検証、`void/db` による D1 アクセス、スキーマからの型と SQL 生成、ローカル開発サーバー、head の既定値、ウィザード経路のデプロイ全体（リソース用意・マイグレーション・切り替え）。

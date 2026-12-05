@@ -48,6 +48,8 @@ export const manifest: ModuleManifest = {
   // 公開時に Cloudflare 側のメール設定を始めてしまう
   voidConfig: (inputs) => (inputs.mailProvider === "cloudflare" ? { email: { from: inputs.mailFrom } } : {}),
   seed: (inputs, quote) => [
-    `INSERT OR REPLACE INTO mail_settings (campaign_id, reply_to, provider, mail_from) VALUES ('default', ${quote(inputs.mailReplyTo || null)}, ${quote(inputs.mailProvider || "cloudflare")}, ${quote(inputs.mailFrom || null)});`,
+    // 背骨の mail_settings は他のモジュールも使うので、行があれば上書きする（INSERT OR REPLACE は Void が
+    // 破壊的なマイグレーションとして止めるため、ON CONFLICT の upsert にする）
+    `INSERT INTO mail_settings (campaign_id, reply_to, provider, mail_from) VALUES ('default', ${quote(inputs.mailReplyTo || null)}, ${quote(inputs.mailProvider || "cloudflare")}, ${quote(inputs.mailFrom || null)}) ON CONFLICT(campaign_id) DO UPDATE SET reply_to = excluded.reply_to, provider = excluded.provider, mail_from = excluded.mail_from WHERE mail_settings.campaign_id = excluded.campaign_id;`,
   ],
 };

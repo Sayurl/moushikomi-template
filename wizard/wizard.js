@@ -120,6 +120,10 @@ function inputField(input, error, locked = false) {
     inputmode: input.type === "number" ? "numeric" : undefined,
     disabled: locked,
   });
+  // まだ入力していない項目は、既定値を入れておく（例：品名「お申込みの品」）
+  if (state.inputs[input.key] === undefined && input.defaultValue !== undefined && input.type !== "datetime") {
+    field.value = input.defaultValue;
+  }
   if (state.inputs[input.key] !== undefined) {
     const v = state.inputs[input.key];
     // 保存されている締切は UTC の 'YYYY-MM-DD HH:MM:SS'。この PC の時刻の datetime-local に戻す

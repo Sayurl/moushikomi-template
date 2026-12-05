@@ -9,6 +9,7 @@ import { publishedFields, CAMPAIGN_ID } from "../../../src/form/revisions";
 import { defineHandler } from "void";
 import { shippingEnabled } from "../../../src/modules/shipping/enabled";
 import { campaignFlow } from "../../../src/status/change";
+import { shippableStatuses } from "../../../src/modules/shipping/eligibility";
 
 export const POST = defineHandler(async context => {
   if (!shippingEnabled()) return new Response("Not found", { status: 404 });
@@ -39,11 +40,8 @@ export const POST = defineHandler(async context => {
   const rows = await db.select().from(applications).where(and(
     eq(applications.campaignId, CAMPAIGN_ID), inArray(applications.id, ids),
   ));
-  const blocked = rows.some(row => ["shipped", "completed", "cancelled"].includes(row.status));
-  const flow = await campaignFlow(CAMPAIGN_ID);
-  const eligible = flow.includes("paid") || flow.includes("in_production")
-    ? ["paid", "in_production"]
-    : flow.filter(status => !["shipped", "completed", "cancelled"].includes(status));
+  const blocked = rows.some(row => ["completed", "cancelled"].includes(row.status));
+  const eligible = shippableStatuses(await campaignFlow(CAMPAIGN_ID));
   const ineligible = rows.some(row => !eligible.includes(row.status));
   if (rows.length !== new Set(ids).size || blocked || ineligible) {
     return errorPage("対象の申込を確認できません。ページを更新してください。", 409);
@@ -81,9 +79,19 @@ export const POST = defineHandler(async context => {
   } catch (error) {
     return errorPage(error instanceof Error ? error.message : "文字コードを変換できません。", 422);
   }
-  await db.insert(shipments).values(rows.map(row => ({
-    applicationId: row.id, carrier: carrier as "yamato" | "sagawa" | "japanpost", status: "pending" as const,
-  })));
+  // 同じ申込・同じ配送会社の未発行（pending）の出荷があれば使い回す（出力し直しで pending を増やさない）
+  const existing = await db.select({ applicationId: shipments.applicationId }).from(shipments).where(and(
+    inArray(shipments.applicationId, rows.map(row => row.id)),
+    eq(shipments.carrier, carrier as "yamato" | "sagawa" | "japanpost"),
+    eq(shipments.status, "pending"),
+  ));
+  const hasPending = new Set(existing.map(row => row.applicationId));
+  const toCreate = rows.filter(row => !hasPending.has(row.id));
+  if (toCreate.length > 0) {
+    await db.insert(shipments).values(toCreate.map(row => ({
+      applicationId: row.id, carrier: carrier as "yamato" | "sagawa" | "japanpost", status: "pending" as const,
+    })));
+  }
   const stamp = shipDate.replaceAll("-", "");
   const carrierName = carrier === "yamato" ? "ヤマト運輸" : carrier === "sagawa" ? "佐川急便" : "日本郵便";
   return new Response(bytes as BodyInit, { headers: {

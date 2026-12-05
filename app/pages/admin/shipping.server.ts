@@ -6,6 +6,7 @@ import { defineHandler, defineHead } from "void";
 import type { InferProps } from "void";
 import { campaignFlow } from "../../src/status/change";
 import { shippingEnabled } from "../../src/modules/shipping/enabled";
+import { shippableStatuses } from "../../src/modules/shipping/eligibility";
 
 export type Props = InferProps<typeof loader>;
 export const loader = defineHandler(async context => {
@@ -17,9 +18,7 @@ export const loader = defineHandler(async context => {
   const flow = await campaignFlow(CAMPAIGN_ID);
   const rows = await db.select().from(applications).where(eq(applications.campaignId, CAMPAIGN_ID))
     .orderBy(desc(applications.id));
-  const eligibleStatuses = flow.includes("paid") || flow.includes("in_production")
-    ? ["paid", "in_production"]
-    : flow.filter(status => !["shipped", "completed", "cancelled"].includes(status));
+  const eligibleStatuses = shippableStatuses(flow);
   const candidates = rows.filter(row => eligibleStatuses.includes(row.status));
   const roles = new Set<string>(
     (await publishedFields()).flatMap(field => field.role ? [field.role] : []),
