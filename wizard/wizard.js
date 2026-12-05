@@ -11,6 +11,10 @@ const state = {
   /** 秘密値。画面のメモリにだけ持ち、準備のときにサーバーへ渡す（サーバーもディスクに書かない） */
   secrets: {},
   workerName: "",
+  /** 公開済みの店舗を更新しているか（秘密値は空欄なら今の値のまま） */
+  updating: false,
+  /** 更新のとき、すでに有効だった機能。その入力は初期値にしか使われないので、変えられないようにする */
+  lockedModules: new Set(),
 };
 
 async function api(path, body) {
@@ -86,7 +90,7 @@ function renderPresets() {
 }
 
 // 2. 入力
-function inputField(input, error) {
+function inputField(input, error, locked = false) {
   const id = `in-${input.key}`;
   const type = { datetime: "datetime-local", number: "number", email: "email" }[input.type] ?? "text";
   const field = el("input", {
@@ -96,14 +100,27 @@ function inputField(input, error) {
     required: input.required,
     min: input.type === "number" ? "1" : undefined,
     inputmode: input.type === "number" ? "numeric" : undefined,
+    disabled: locked,
   });
-  if (state.inputs[input.key] !== undefined) field.value = state.inputs[input.key];
+  if (state.inputs[input.key] !== undefined) {
+    const v = state.inputs[input.key];
+    // 保存されている締切は UTC の 'YYYY-MM-DD HH:MM:SS'。この PC の時刻の datetime-local に戻す
+    if (input.type === "datetime" && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(v)) {
+      const d = new Date(`${v.replace(" ", "T")}Z`);
+      const pad = (n) => String(n).padStart(2, "0");
+      field.value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    } else field.value = v;
+  }
   return el(
     "div",
     { class: "field" },
     el("label", { for: id }, input.label, input.required ? el("span", { class: "required", text: "必須" }) : ""),
     field,
-    input.help ? el("p", { class: "help", text: input.help }) : "",
+    locked
+      ? el("p", { class: "help", text: "公開後の変更は、管理画面からできるようにする予定です（いまはここでは変えられません）。" })
+      : input.help
+        ? el("p", { class: "help", text: input.help })
+        : "",
     el("p", { class: "error", text: error ?? "" }),
   );
 }
@@ -118,6 +135,7 @@ function secretField(secret, error) {
     required: secret.required,
   });
   if (state.secrets[secret.key]) field.value = state.secrets[secret.key];
+  if (state.updating) field.placeholder = "変えない場合は空欄のまま";
   return el(
     "div",
     { class: "field" },
@@ -128,9 +146,37 @@ function secretField(secret, error) {
   );
 }
 
+/** この PC にある公開済みの店舗。選ぶと前回の内容を読み込んで更新に進む */
+async function renderInstances() {
+  const { data } = await api("/api/instances");
+  const list = (data.instances ?? []).filter((i) => i.deployedUrl);
+  const box = $("instances");
+  if (list.length === 0) return box.replaceChildren();
+  box.replaceChildren(
+    el("h2", { text: "公開済みの申込フォームを更新する" }),
+    el("p", { class: "help", text: "機能を足したり、新しい版にしたりするときはこちら。申込のデータはそのまま残ります。" }),
+    ...list.map((inst) => {
+      const button = el("button", { type: "button" }, `${inst.inputs.campaignName ?? inst.workerName}（${inst.deployedUrl}）`);
+      button.onclick = () => {
+        state.updating = true;
+        state.presetId = inst.presetId;
+        state.extraModules = new Set(inst.extraModules);
+        state.inputs = { ...inst.inputs };
+        state.workerName = inst.workerName;
+        const preset = state.catalog.presets.find((p) => p.id === inst.presetId);
+        state.lockedModules = new Set([...(preset?.modules ?? []).map((m) => m.id), ...inst.extraModules]);
+        renderInputs();
+        show("inputs");
+      };
+      return el("div", { class: "actions" }, button);
+    }),
+    el("h2", { text: "新しく作る" }),
+  );
+}
+
 function renderInputs(fieldErrors = {}) {
   $("inputs-form").replaceChildren(
-    ...allInputs().map((i) => inputField(i, fieldErrors[i.key])),
+    ...enabledModules().flatMap((m) => m.inputs.map((i) => inputField(i, fieldErrors[i.key], state.lockedModules.has(m.id)))),
     ...allSecrets().map((s) => secretField(s, fieldErrors[s.key])),
   );
   const options = optionalModules();
@@ -175,7 +221,7 @@ function collectInputs() {
     if (!node) continue;
     const value = node.value.trim();
     state.secrets[secret.key] = value;
-    if (secret.required && !value) errors[secret.key] = `${secret.label}を入力してください`;
+    if (secret.required && !value && !state.updating) errors[secret.key] = `${secret.label}を入力してください`;
   }
   state.workerName = $("worker-name").value.trim();
   const nameOk = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(state.workerName);
@@ -282,6 +328,7 @@ async function main() {
   state.presetId = data.presets[0].id;
   state.workerName = data.suggestedWorkerName;
   renderPresets();
+  await renderInstances();
   show("preset");
 
   $("to-inputs").onclick = () => {

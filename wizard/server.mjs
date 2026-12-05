@@ -10,7 +10,7 @@
 // - Cloudflare の認証情報はこのサーバーを通らない（Void の CLI がブラウザでログインし、自分で保持する）
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -231,6 +231,24 @@ const server = createServer(async (req, res) => {
       });
     }
 
+    if (req.method === "GET" && url.pathname === "/api/instances") {
+      // この PC にある店舗（ワークスペース）。更新の入口に使う
+      const list = [];
+      for (const entry of readdirSync(WORKSPACES, { withFileTypes: true })) {
+        if (!entry.isDirectory() || !WORKER_NAME.test(entry.name)) continue;
+        const inst = readInstance(entry.name);
+        if (!inst) continue;
+        list.push({
+          workerName: entry.name,
+          presetId: inst.presetId,
+          extraModules: inst.extraModules ?? [],
+          inputs: inst.inputs ?? {},
+          deployedUrl: inst.deployedUrl ?? null,
+        });
+      }
+      return send(res, 200, { instances: list });
+    }
+
     if (req.method === "POST" && url.pathname === "/api/compose") {
       if (job?.state === "running") return send(res, 409, { error: "公開の処理中です" });
       const body = await readJson(req);
@@ -243,10 +261,12 @@ const server = createServer(async (req, res) => {
         const enabled = resolveModules(catalog, String(body.presetId ?? ""), extraModules);
         const secrets = {};
         const fieldErrors = {};
+        // 公開済みの店舗の更新では、空欄の秘密値は「今の値のまま」とする
+        const alreadyDeployed = Boolean(WORKER_NAME.test(workerName) && readInstance(workerName)?.deployedUrl);
         for (const m of enabled) {
           for (const e of (m.env ?? []).filter((x) => x.wizard)) {
             const v = String(body.secrets?.[e.key] ?? "").trim();
-            if (!v && e.wizard.required) fieldErrors[e.key] = `${e.wizard.label}を入力してください`;
+            if (!v && e.wizard.required && !alreadyDeployed) fieldErrors[e.key] = `${e.wizard.label}を入力してください`;
             if (v.length > 1024) fieldErrors[e.key] = `${e.wizard.label}が長すぎます`;
             if (v) secrets[e.key] = v;
           }
