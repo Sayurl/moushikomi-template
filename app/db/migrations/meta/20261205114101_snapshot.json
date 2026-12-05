@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "c4eae2e7-483c-4b82-81be-e247e3f8c28d",
+  "id": "ec106276-e245-444c-93df-ebe367fbca50",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "application_events": {
