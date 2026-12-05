@@ -102,14 +102,11 @@ function classifyUrl(url) {
 function startDeploy(workerName) {
   const appDir = workspaceApp(workerName);
   if (!existsSync(appDir)) throw new Error("先に構成を組み立ててください");
-  // Void のブラウザログインは対話端末を要求するので、疑似端末（script コマンド）越しに起動する
+  // Void のブラウザログインは対話端末を要求するので、疑似端末越しに起動する。
+  // macOS の script コマンドは標準入力が端末でないと失敗する（tcgetattr）ため、Python の pty.spawn を使う
   const cmd = [process.execPath, VOID_CLI, "deploy", "--platform", "cloudflare"];
-  const [file, args] =
-    process.platform === "darwin"
-      ? ["script", ["-q", "/dev/null", ...cmd]]
-      : process.platform === "linux"
-        ? ["script", ["-qfec", cmd.map((a) => `'${a.replaceAll("'", "'\\''")}'`).join(" "), "/dev/null"]]
-        : [cmd[0], cmd.slice(1)];
+  const PTY = "import pty, sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)";
+  const [file, args] = process.platform === "win32" ? [cmd[0], cmd.slice(1)] : ["python3", ["-c", PTY, ...cmd]];
   const child = spawn(file, args, { cwd: appDir, env: { ...process.env, FORCE_COLOR: "0", NO_COLOR: "1" } });
   job = { workerName, state: "running", lines: [], listeners: job?.listeners ?? new Set(), child };
   // 状態の変化（admin リンクなど）はこの公開の購読者にだけ流す。合鍵入りのリンクは履歴に残さない
