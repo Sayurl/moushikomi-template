@@ -1,3 +1,4 @@
+import { toJst } from "../../src/admin/csv";
 import { formFields } from "../../src/form-definition";
 import type { Props } from "./index.server";
 import "../style.css";
@@ -22,14 +23,19 @@ export default function AdminListPage({ campaign, notes, applications }: Props) 
           ))}
         </ul>
       )}
+      <p>
+        <a className="button-link" href="/admin/export" download>
+          CSV で書き出す
+        </a>
+      </p>
       {applications.length === 0 ? (
         <p className="notice">まだ申込はありません。</p>
       ) : (
         <table className="app-table">
           <thead>
             <tr>
-              <th scope="col">No.</th>
-              <th scope="col">受付日時 (UTC)</th>
+              <th scope="col">受付番号</th>
+              <th scope="col">受付日時</th>
               <th scope="col">状態</th>
               <th scope="col">メールアドレス</th>
               {payloadFields.map((f) => (
@@ -42,8 +48,8 @@ export default function AdminListPage({ campaign, notes, applications }: Props) 
           <tbody>
             {applications.map((a) => (
               <tr key={a.id}>
-                <td data-label="No.">{a.id}</td>
-                <td data-label="受付日時 (UTC)">{a.createdAt}</td>
+                <td data-label="受付番号">{a.receiptCode}</td>
+                <td data-label="受付日時">{toJst(a.createdAt)}</td>
                 <td data-label="状態">{STATUS_LABEL[a.status]}</td>
                 <td data-label="メールアドレス">{a.email}</td>
                 {payloadFields.map((f) => (

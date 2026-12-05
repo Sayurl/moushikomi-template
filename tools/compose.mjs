@@ -95,7 +95,7 @@ export function quote(value) {
   return `'${String(value).replaceAll("'", "''")}'`;
 }
 
-function voidConfigSource(workerName) {
+function voidConfigSource(workerName, extra = {}) {
   return `// このファイルは構成プログラム（tools/compose.mjs）が生成する。手で編集しない。
 import { defineConfig } from "void/config";
 
@@ -116,7 +116,7 @@ export default defineConfig({
   },
   cloudflare: {
     name: ${JSON.stringify(workerName)},
-  },
+  },${Object.entries(extra).map(([k, v]) => `\n  ${JSON.stringify(k)}: ${JSON.stringify(v, null, 2).replaceAll("\n", "\n  ")},`).join("")}
 });
 `;
 }
@@ -129,6 +129,30 @@ import type { ServerModule } from "./modules/server-types";
 
 export const PRESET_ID = ${JSON.stringify(presetId)};
 export const modules: ServerModule[] = [${manifests.map((m) => ident(m.id)).join(", ")}];
+`;
+}
+
+function clientCompositionSource(appDir, manifests) {
+  const withClient = manifests.filter((m) => existsSync(join(appDir, "src/modules", m.id, "client.tsx")));
+  const ident = (id) => id.replace(/[^a-zA-Z0-9]/g, "_") + "Client";
+  return `// このファイルは構成プログラム（tools/compose.mjs）が生成する。手で編集しない。
+${withClient.map((m) => `import ${ident(m.id)} from "./modules/${m.id}/client";`).join("\n")}
+import type { ClientModule } from "./modules/client-types";
+
+export const clientModules: ClientModule[] = [${withClient.map((m) => ident(m.id)).join(", ")}];
+`;
+}
+
+function envSource(manifests) {
+  const entries = manifests.flatMap((m) => (m.env ?? []).map((e) => ({ ...e, module: m.id })));
+  return `// このファイルは構成プログラム（tools/compose.mjs）が生成する。手で編集しない。
+// 有効なモジュールが使う環境変数。値が無いときの振る舞いは各モジュールが決めるので、すべて optional。
+// ローカルでは app/.env、本番では \`void secret put <名前>\`（ウィザードが代行する）で値を入れる。
+import { defineEnv, string } from "void/env";
+
+export default defineEnv({
+${entries.map((e) => `  // [${e.module}] ${e.help}\n  ${e.key}: string().optional(),`).join("\n")}
+});
 `;
 }
 
@@ -201,8 +225,12 @@ export async function compose({ outDir, inPlace = false, presetId, inputs, worke
   // 2. 構成を書く
   mkdirSync(join(appDir, "db"), { recursive: true });
   writeFileSync(join(appDir, "src/composition.generated.ts"), compositionSource(presetId, manifests));
+  writeFileSync(join(appDir, "src/composition.client.generated.ts"), clientCompositionSource(appDir, manifests));
+  writeFileSync(join(appDir, "env.ts"), envSource(manifests));
   writeFileSync(join(appDir, "db/schema.ts"), schemaSource(manifests), { flag: "w" });
-  writeFileSync(join(appDir, "void.config.ts"), voidConfigSource(workerName));
+  const extraConfig = {};
+  for (const m of manifests) Object.assign(extraConfig, m.voidConfig?.(values) ?? {});
+  writeFileSync(join(appDir, "void.config.ts"), voidConfigSource(workerName, extraConfig));
   log(`✓ 構成を組み立てました：${manifests.map((m) => m.label).join("、")}\n`);
 
   // 3. マイグレーション。デプロイ済み（void.lock.json がある）なら履歴は書き換えず、差分だけを足す。

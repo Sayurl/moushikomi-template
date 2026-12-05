@@ -1,11 +1,19 @@
 import { Form, useForm } from "@void/react";
+import { clientModules } from "../src/composition.client.generated";
 import { emptyValues, formFields } from "../src/form-definition";
 import type { Props } from "./index.server";
 import "./style.css";
 
 /** 公開フォーム。項目は src/form-definition.ts の定義を固定レンダラーで描く（1カラム縦フロー） */
-export default function ApplicationFormPage({ campaign, notes }: Props) {
-  const form = useForm("/", emptyValues, { throwOnError: false });
+const initialValues = {
+  ...emptyValues,
+  ...Object.fromEntries(clientModules.flatMap((m) => m.extraFields ?? []).map((k) => [k, ""])),
+} as typeof emptyValues;
+
+export default function ApplicationFormPage({ campaign, notes, moduleConfig }: Props) {
+  const form = useForm("/", initialValues, { throwOnError: false });
+  // モジュールの追加項目は型の外にあるので、文字列キーで入れる
+  const setExtra = (key: string, value: string) => (form.setData as (k: string, v: string) => void)(key, value);
 
   if (!campaign || campaign.status !== "open") {
     return (
@@ -64,6 +72,9 @@ export default function ApplicationFormPage({ campaign, notes }: Props) {
             </div>
           );
         })}
+        {clientModules.map((m) =>
+          m.FormExtra ? <m.FormExtra key={m.id} config={moduleConfig[m.id]} setValue={setExtra} pending={form.pending} /> : null,
+        )}
         <button type="submit" disabled={form.pending}>
           {form.pending ? "送信中…" : "送信する"}
         </button>

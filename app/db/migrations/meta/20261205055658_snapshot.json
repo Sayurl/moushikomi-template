@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "0c1709d1-77ce-49ef-a0ab-ab0931ac4e52",
+  "id": "6dafa27b-cfff-4a9e-b811-eb51d5924a17",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "applications": {
@@ -13,6 +13,13 @@
           "primaryKey": true,
           "notNull": true,
           "autoincrement": true
+        },
+        "receipt_code": {
+          "name": "receipt_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
         },
         "campaign_id": {
           "name": "campaign_id",
@@ -52,7 +59,15 @@
           "default": "(datetime('now'))"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "applications_receipt_code_unique": {
+          "name": "applications_receipt_code_unique",
+          "columns": [
+            "receipt_code"
+          ],
+          "isUnique": true
+        }
+      },
       "foreignKeys": {
         "applications_campaign_id_campaigns_id_fk": {
           "name": "applications_campaign_id_campaigns_id_fk",

@@ -1,5 +1,6 @@
 CREATE TABLE `applications` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+	`receipt_code` text NOT NULL,
 	`campaign_id` text NOT NULL,
 	`payload` text NOT NULL,
 	`status` text DEFAULT 'received' NOT NULL,
@@ -8,6 +9,7 @@ CREATE TABLE `applications` (
 	FOREIGN KEY (`campaign_id`) REFERENCES `campaigns`(`id`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint
+CREATE UNIQUE INDEX `applications_receipt_code_unique` ON `applications` (`receipt_code`);--> statement-breakpoint
 CREATE TABLE `campaigns` (
 	`id` text PRIMARY KEY NOT NULL,
 	`name` text NOT NULL,

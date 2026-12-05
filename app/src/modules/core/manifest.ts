@@ -16,6 +16,11 @@ export const manifest: ModuleManifest = {
       defaultValue: "申込受付",
     },
   ],
+  env: [
+    { key: "ADMIN_KEY", help: "管理画面の合鍵（Cloudflare Access を使わない場合）。32文字以上のランダムな文字列", secret: true },
+    { key: "ACCESS_TEAM_DOMAIN", help: "Cloudflare Access のチームドメイン（例：myteam.cloudflareaccess.com）", secret: false },
+    { key: "ACCESS_AUD", help: "Cloudflare Access アプリケーションの AUD タグ", secret: false },
+  ],
   seed: (inputs, quote) => [
     `INSERT INTO campaigns (id, name, status) VALUES ('default', ${quote(inputs.campaignName)}, 'open');`,
   ],

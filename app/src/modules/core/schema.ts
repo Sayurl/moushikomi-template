@@ -15,6 +15,8 @@ export const campaigns = sqliteTable("campaigns", {
 /** 申込。追記のみ・行同士が独立。email 以外の回答は payload に JSON で持つ */
 export const applications = sqliteTable("applications", {
   id: integer("id").primaryKey({ autoIncrement: true }),
+  /** 申込者に見せる受付番号（src/receipt.ts）。連番の id は外に出さない */
+  receiptCode: text("receipt_code").notNull().unique(),
   campaignId: text("campaign_id")
     .notNull()
     .references(() => campaigns.id),

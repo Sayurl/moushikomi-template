@@ -26,7 +26,8 @@ function fieldSchema(field: FormField) {
   return s;
 }
 
-export const formSchema = z.object(
+// モジュールの追加項目（Turnstile のトークンなど）も通すため、未知のキーは捨てずに残す
+export const formSchema = z.looseObject(
   Object.fromEntries(formFields.map((f) => [f.name, fieldSchema(f)])) as unknown as {
     [K in FieldName]: z.ZodType<string, string>;
   },

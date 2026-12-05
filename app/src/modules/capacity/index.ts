@@ -38,7 +38,7 @@ const capacity: ServerModule = {
     }
     return null;
   },
-  async afterAccept(campaignId) {
+  async afterAccept({ campaignId }) {
     // 定員に達したら受付状態そのものを閉じる（以後はフォームを出さない）
     await db.run(sql`update campaigns set status = 'closed'
       where id = ${campaignId}

@@ -27,6 +27,15 @@ export interface ModuleManifest {
   dependsOn?: string[];
   inputs: ModuleInput[];
   /**
+   * このモジュールが使う環境変数・秘密値。構成プログラムが app/env.ts にまとめる（すべて optional で宣言され、
+   * 値が無いときの振る舞いはモジュールが決める）。本番の値は `void secret put` で入れる
+   */
+  env?: { key: string; help: string; secret: boolean }[];
+  /**
+   * void.config.ts に足す設定（例：メールの送信元 email.from）。構成プログラムがトップレベルのキー単位で合成する
+   */
+  voidConfig?: (inputs: Record<string, string>) => Record<string, unknown>;
+  /**
    * 初期データの SQL。構成の組み立て時に、ウィザードの入力から1回だけ作られる。
    * 値は必ず quote() を通すこと（構成プログラムが渡す）。
    */

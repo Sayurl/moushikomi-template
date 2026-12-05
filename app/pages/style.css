@@ -211,3 +211,38 @@ h1 {
   display: grid;
   gap: 4px;
 }
+
+.receipt {
+  padding: 16px;
+  background: var(--surface);
+  border-radius: var(--radius);
+}
+
+.receipt p {
+  margin: 0;
+}
+
+.receipt-code {
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  font-family: ui-monospace, Menlo, monospace;
+  margin: 4px 0 8px !important;
+}
+
+.help {
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.button-link {
+  display: inline-block;
+  margin: 0 0 16px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  background: var(--surface);
+  text-decoration: none;
+  font-weight: 600;
+}
