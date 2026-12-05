@@ -7,6 +7,12 @@
 .shipping-page fieldset { display: grid; gap: .5rem; }
 .shipping-choice { display: flex; align-items: center; gap: .6rem; }
 .shipping-choice input { min-height: auto; }
+.receipt-admin-page section { margin: 2rem 0; }
+.receipt-admin-page form { display: grid; gap: .9rem; }
+.receipt-admin-page form > label { display: grid; gap: .35rem; }
+.receipt-admin-page select { min-height: 2.7rem; font: inherit; }
+.button-row { display: flex; gap: .75rem; flex-wrap: wrap; }
+.inline-form { display: inline-flex !important; margin-left: .5rem; }
 :root {
   --text: #1d1d22;
   --text-muted: #5c5c66;

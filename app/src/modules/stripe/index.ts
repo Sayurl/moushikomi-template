@@ -56,7 +56,7 @@ const stripe: ServerModule = {
   },
 };
 
-export async function markPaymentPaid(sessionId: string, applicationId: number): Promise<void> {
+export async function markPaymentPaid(sessionId: string, applicationId: number, origin?: string): Promise<void> {
   const [payment] = await db.select({ id: payments.id }).from(payments)
     .where(and(eq(payments.sessionId, sessionId), eq(payments.applicationId, applicationId)));
   if (!payment) return;
@@ -64,7 +64,7 @@ export async function markPaymentPaid(sessionId: string, applicationId: number):
     .where(eq(payments.id, payment.id));
   const [application] = await db.select({ campaignId: applications.campaignId })
     .from(applications).where(eq(applications.id, applicationId));
-  if (application) await changeStatus(application.campaignId, applicationId, "paid", "stripe");
+  if (application) await changeStatus(application.campaignId, applicationId, "paid", "stripe", { origin });
 }
 
 /**

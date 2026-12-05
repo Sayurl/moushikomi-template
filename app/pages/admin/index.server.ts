@@ -42,7 +42,9 @@ export const actions = {
     }),
   })(async (c, { body }) => {
     c.header("Cache-Control", "private, no-store");
-    const result = await changeStatus(CAMPAIGN_ID, body.id, body.status, "admin");
+    const result = await changeStatus(CAMPAIGN_ID, body.id, body.status, "admin", {
+      origin: new URL(c.req.url).origin,
+    });
     // Void のクライアントは 4xx の text/plain 本文をそのまま表示に使う
     if (!result.ok) return c.text(result.error, 409);
   }),

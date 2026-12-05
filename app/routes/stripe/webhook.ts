@@ -43,7 +43,7 @@ export const POST = defineHandler(async (c) => {
   if (inserted.length === 0) return new Response("OK", { status: 200 });
 
   try {
-    await processEvent(event);
+    await processEvent(event, new URL(c.req.url).origin);
   } catch {
     console.error("[stripe] webhook failed", "STRIPE_WEBHOOK_PROCESSING_FAILED");
     try {
@@ -56,7 +56,7 @@ export const POST = defineHandler(async (c) => {
   return new Response("OK", { status: 200 });
 });
 
-async function processEvent(event: StripeEvent): Promise<void> {
+async function processEvent(event: StripeEvent, origin: string): Promise<void> {
   const session = event.data?.object;
   if (event.type === "checkout.session.completed" && session?.payment_status === "paid") {
     const sessionId = typeof session.id === "string" ? session.id : "";
@@ -69,7 +69,7 @@ async function processEvent(event: StripeEvent): Promise<void> {
       session.currency,
       session.client_reference_id,
     );
-    if (valid) await markPaymentPaid(sessionId, applicationId);
+    if (valid) await markPaymentPaid(sessionId, applicationId, origin);
   } else if (event.type === "checkout.session.expired") {
     const sessionId = typeof session?.id === "string" ? session.id : "";
     if (sessionId) await markPaymentExpired(sessionId);

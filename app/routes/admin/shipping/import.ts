@@ -74,7 +74,9 @@ export const POST = defineHandler(async context => {
       continue;
     }
     for (const item of group) await issueShipment(item.shipmentId, item.row.trackingNumber);
-    const changed = await changeStatus(CAMPAIGN_ID, applicationId, "shipped", "import");
+    const changed = await changeStatus(CAMPAIGN_ID, applicationId, "shipped", "import", {
+      origin: new URL(context.req.url).origin,
+    });
     if (changed.ok) {
       applied += group.length;
     } else {

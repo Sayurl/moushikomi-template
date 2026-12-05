@@ -9,6 +9,8 @@ export interface AcceptedApplication {
   receiptCode: string;
   email: string;
   payload: Record<string, string>;
+  /** 書類リンクなど、受付後メールに使う公開オリジン */
+  origin: string;
 }
 
 /** 送信を検証するときに渡すもの */
@@ -43,7 +45,7 @@ export interface ServerModule {
   /**
    * 申込の状態が変わった後の処理（例：発送済で発送通知）。失敗しても状態の変更は取り消さない
    */
-  onStatusChange?: (change: { campaignId: string; applicationId: number; from: string; to: string }) => Promise<void>;
+  onStatusChange?: (change: { campaignId: string; applicationId: number; from: string; to: string; origin?: string }) => Promise<void>;
   /** フォームと管理画面に出す補足（「定員 30 名（残り 12 名）」など） */
   describe?: (campaignId: string) => Promise<string[]>;
   /** フォームのクライアント部品に渡す公開設定（秘密を含めないこと） */

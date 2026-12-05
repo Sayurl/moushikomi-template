@@ -150,6 +150,7 @@ function clientCompositionSource(appDir, manifests) {
   const withClient = manifests.filter((m) => existsSync(join(appDir, "src/modules", m.id, "client.tsx")));
   const ident = (id) => id.replace(/[^a-zA-Z0-9]/g, "_") + "Client";
   return `// このファイルは構成プログラム（tools/compose.mjs）が生成する。手で編集しない。
+export const enabledModuleIds: readonly string[] = ${JSON.stringify(manifests.map((m) => m.id))};
 ${withClient.map((m) => `import ${ident(m.id)} from "./modules/${m.id}/client";`).join("\n")}
 import type { ClientModule } from "./modules/client-types";
 
