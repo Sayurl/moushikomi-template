@@ -4,6 +4,7 @@ import type { ModuleManifest } from "./types";
 /** 受付が成立した申込 */
 export interface AcceptedApplication {
   campaignId: string;
+  userId?: string;
   applicationId: number;
   /** 申込者に見せる受付番号（例：K7Q2-M9XD） */
   receiptCode: string;
@@ -15,10 +16,12 @@ export interface AcceptedApplication {
 
 /** 送信を検証するときに渡すもの */
 export interface SubmissionContext {
+  campaignId: string;
   /** フォームの送信内容（モジュールの追加項目を含む） */
   body: Record<string, unknown>;
   /** 送信元 IP（Cloudflare の CF-Connecting-IP。ローカルでは null） */
   ip: string | null;
+  userId?: string;
 }
 
 /** モジュールのサーバー側フック。どれも任意 */
@@ -28,6 +31,8 @@ export interface ServerModule {
    * 送信の検証（bot 対策など）。DB に触る前に呼ばれる。断るなら利用者に見せる理由を返す
    */
   verifySubmission?: (ctx: SubmissionContext) => Promise<string | null>;
+  /** 公開フォームに出す買い手向けの受付設定 */
+  buyerInfo?: (campaignId: string) => Promise<{ mode: "guest" | "required"; user: { name: string } | null }>;
   /**
    * 受付条件。返した SQL 条件はすべて AND で結ばれ、申込の INSERT と同じ1文の中で評価される
    * （定員の確認と登録の間に別の申込が割り込まない）
