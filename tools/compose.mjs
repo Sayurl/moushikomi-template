@@ -286,6 +286,14 @@ export async function compose({
   }
   log(created.length > 0 ? `✓ データベースの変更を用意しました（${created.join(", ")}）\n` : "✓ データベースの変更はありません\n");
 
+  // Void の secret コマンドなどが、デプロイ先を Cloudflare（利用者自身のアカウント）として扱うようにする
+  if (!inPlace) {
+    mkdirSync(join(appDir, ".void"), { recursive: true });
+    const projectFile = join(appDir, ".void/project.json");
+    const project = existsSync(projectFile) ? JSON.parse(readFileSync(projectFile, "utf8")) : {};
+    writeFileSync(projectFile, `${JSON.stringify({ ...project, platform: "cloudflare" }, null, 2)}\n`);
+  }
+
   // 4. 記録（次に組み直すときの差分の基準）
   const instance = { presetId, extraModules, modules: manifests.map((m) => m.id), inputs: values, workerName };
   writeFileSync(instanceFile, `${JSON.stringify(instance, null, 2)}\n`);
