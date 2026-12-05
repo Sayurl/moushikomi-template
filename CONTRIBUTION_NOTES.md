@@ -82,6 +82,20 @@ Void も Deploy to Cloudflare も、やっていることは同じで、組み�
 - ページのアクションで利用者に理由を見せるには、4xx の `text/plain` で返す必要がある（`c.text(reason, 409)`）。JSON で返すと「Action failed with 409 Conflict」という汎用文言になる。クライアントのソース（`void/dist/pages/client.mjs` の `readActionErrorMessage`）で確認。ドキュメントには記載が見当たらない
 - Void の CLI は Node 24.22+ / 26.12+ を起動時に強制する。ウィザードは同じ Node で CLI を起動するので、インストーラーに同梱する Node もこの範囲にする必要がある
 
+### 7. 実行時の設定と秘密値の置き場所
+
+| | |
+|---|---|
+| **パッケージが必要とするもの** | ウィザードの入力（返信先アドレスなど）と、外部サービスの鍵（Turnstile など）を、利用者がファイルを触らずに設定できること。秘密値はディスクに残さないこと |
+| **Void の範囲** | `env.ts` で型付きの環境変数を宣言し、本番の値は `void secret put`。平文の変数は `void.config.ts` の `worker.vars` |
+| **観測** | `worker.vars` に置いた名前を `env.ts` でサーバーの値として宣言すると、本番ビルドが拒否する（`reference/config.md`）。「型付きで読みたい」なら secret に、「平文でよい」なら vars で `env.ts` に書かない、のどちらかになる |
+| **境界の置き方** | 3つに分ける。**店舗の設定（返信先、定員、締切など）は D1 のデータ**にする（モジュールのテーブルに入れ、初期値は構成時の seed。後で管理画面から変えられる）。**秘密値**は `env.ts`（構成プログラムがモジュールの宣言から生成、すべて optional）＋ウィザードが公開後に `void secret put`。値はウィザードのメモリにだけ持つ。**ビルド時に決まるもの**（メールの送信元ドメイン）だけを `void.config.ts` に入れる（モジュールの `voidConfig`） |
+
+### 8. 小さな観測（その2）
+
+- 名前つきアクション（`export const actions = { status: ... }`）を足したあと、クライアントの `action("/admin?status", …)` の URL 型は `void prepare` を走らせるまで更新されない（型エラーになる）
+- `reference/api/pages.md` の `ActionResult` へのリンク先（`actions-and-forms.md#action-helper`）が存在しない
+
 ### Void に任せたままのもの
 
 アプリのルーティング（Pages）、サーバー側の loader / action と検証、`void/db` による D1 アクセス、スキーマからの型と SQL 生成、ローカル開発サーバー、head の既定値、ウィザード経路のデプロイ全体（リソース用意・マイグレーション・切り替え）。
