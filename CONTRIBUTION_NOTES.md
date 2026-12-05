@@ -96,6 +96,16 @@ Void も Deploy to Cloudflare も、やっていることは同じで、組み�
 - 名前つきアクション（`export const actions = { status: ... }`）を足したあと、クライアントの `action("/admin?status", …)` の URL 型は `void prepare` を走らせるまで更新されない（型エラーになる）
 - `reference/api/pages.md` の `ActionResult` へのリンク先（`actions-and-forms.md#action-helper`）が存在しない
 
+### 9. 実デプロイで分かったこと（2026-12-05、ウィザード経由で `void deploy --platform cloudflare`）
+
+| 観測 | パッケージ側の対応 | 上流への提案 |
+|---|---|---|
+| macOS の `script -q /dev/null` は、標準入力が端末でないと `tcgetattr` で失敗する。GUI から子プロセスとして起動すると必ずこうなる | 疑似端末は Python の `pty.spawn` で作る | 1節の「非対話のログイン」があれば疑似端末自体が要らない |
+| `void deploy` は内部で `vite build` をシェルから呼ぶ。`package.json` の無いワークスペースでは PATH に `node_modules/.bin` が無く、exit 127 になる | ウィザードが子プロセスの PATH に、同梱の `node_modules/.bin` と node を入れる | ビルドに使う vite を、PATH ではなく解決したパスで呼ぶ |
+| 失敗が D1 の作成後だったが、ID は `void.lock.json` に記録され、再実行で同じ D1 が使われた（重複なし） | ― | よくできている |
+| `void secret put` の行き先は `.void/project.json` の platform で決まり、`--platform` が無い。`void deploy --platform cloudflare` だけでは記録されず、secret は Void Platform 宛てになって失敗した | 構成プログラムがワークスペースに `{"platform":"cloudflare"}` を書く | `deploy --platform` の選択を記録する。または `secret put` にも `--platform` を足す |
+| 1回目の公開では `workers_dev` / `preview_urls` / `routes` が設定に書かれない。そのあと `secret put` で作られた版には Void のメタデータが無い。2回目の `void deploy` は「ダッシュボードで管理された経路・公開設定」とみなし、`traffic-preservation-unavailable` で止まった（`@void/deploy-cloudflare` の `resolvePreservedTraffic`） | 構成プログラムが `workers_dev: true`、`preview_urls: true`、`routes: []` を必ず明示する | 初回の公開で使った値を設定かメタデータに固定する。secret だけの版でもメタデータを引き継ぐ |
+
 ### Void に任せたままのもの
 
 アプリのルーティング（Pages）、サーバー側の loader / action と検証、`void/db` による D1 アクセス、スキーマからの型と SQL 生成、ローカル開発サーバー、head の既定値、ウィザード経路のデプロイ全体（リソース用意・マイグレーション・切り替え）。
