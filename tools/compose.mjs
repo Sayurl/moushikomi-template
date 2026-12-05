@@ -1,0 +1,256 @@
+// 構成プログラム：プリセット（やりたいこと）とウィザードの入力から、アプリのコード構成を組み立てる。
+//
+// 「設定 = コード構成の組み立て」。wrangler 設定を書き換えるのではなく、
+//   - どのモジュールを有効にするか（src/composition.generated.ts）
+//   - どのテーブルを持つか（db/schema.ts → Void がマイグレーションを生成）
+//   - 初期データ（モジュールの seed → 初回マイグレーションに追記）
+//   - ワーカー名（void.config.ts）
+// を組み立て、そのまま Void でデプロイできる状態の作業フォルダを作る。
+//
+// 使い方（開発用。正規の経路はセットアップウィザードがこれを呼ぶ）:
+//   node tools/compose.mjs --in-place                 リポジトリの app/ を既定構成で組み直す（Deploy ボタン経路用）
+//   node tools/compose.mjs --out instances/foo --preset event --worker foo --input campaignName=... --input capacity=30
+import { spawn } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+export const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const TEMPLATE_APP = join(PACKAGE_ROOT, "app");
+const VOID_CLI = join(PACKAGE_ROOT, "node_modules/void/dist/cli/cli.mjs");
+const DEFAULT_WORKER_NAME = "moushikomi-template";
+const WORKER_NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const DATETIME_UTC = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
+
+/** テンプレートの app/ からワークスペースへ写すもの（ワークスペース固有の状態は写さない） */
+const COPY_ENTRIES = ["pages", "src", "public", "routes", "middleware", "vite.config.ts", "tsconfig.json"];
+
+export function checkNodeVersion() {
+  const [major, minor] = process.versions.node.split(".").map(Number);
+  if (!((major === 24 && minor >= 22) || (major === 26 && minor >= 12) || major > 26)) {
+    throw new Error(`Node.js 24.22 以上が必要です（現在 ${process.versions.node}）`);
+  }
+}
+
+export async function loadCatalog(appDir = TEMPLATE_APP) {
+  const { presets, DEFAULT_PRESET_ID } = await import(pathToFileURL(join(appDir, "src/presets.ts")).href);
+  const modulesDir = join(appDir, "src/modules");
+  const manifests = [];
+  for (const entry of readdirSync(modulesDir, { withFileTypes: true })) {
+    const file = join(modulesDir, entry.name, "manifest.ts");
+    if (entry.isDirectory() && existsSync(file)) {
+      manifests.push((await import(pathToFileURL(file).href)).manifest);
+    }
+  }
+  manifests.sort((a, b) => (a.required === b.required ? a.id.localeCompare(b.id) : a.required ? -1 : 1));
+  return { presets, defaultPresetId: DEFAULT_PRESET_ID, manifests };
+}
+
+/** プリセットから有効にするモジュールを解決する（背骨＋プリセット＋依存） */
+export function resolveModules(catalog, presetId) {
+  const preset = catalog.presets.find((p) => p.id === presetId);
+  if (!preset) throw new Error(`プリセット ${presetId} がありません`);
+  const byId = new Map(catalog.manifests.map((m) => [m.id, m]));
+  const enabled = new Set(catalog.manifests.filter((m) => m.required).map((m) => m.id));
+  const visit = (id) => {
+    const m = byId.get(id);
+    if (!m) throw new Error(`モジュール ${id} がありません`);
+    if (enabled.has(id) && !m.required) return;
+    enabled.add(id);
+    for (const dep of m.dependsOn ?? []) visit(dep);
+  };
+  for (const id of preset.modules) visit(id);
+  return catalog.manifests.filter((m) => enabled.has(m.id));
+}
+
+/** ウィザードの入力を検証し、既定値を補う。エラーは { key: 文言 } で返す */
+export function validateInputs(manifests, raw, { useDefaults = false } = {}) {
+  const values = {};
+  const errors = {};
+  for (const m of manifests) {
+    for (const input of m.inputs) {
+      let v = String(raw[input.key] ?? "").trim();
+      if (!v && useDefaults && input.defaultValue !== undefined) v = input.defaultValue;
+      if (!v) {
+        if (input.required) errors[input.key] = `${input.label}を入力してください`;
+        values[input.key] = "";
+        continue;
+      }
+      if (input.type === "text" && v.length > 200) errors[input.key] = `${input.label}は200文字以内で入力してください`;
+      if (input.type === "number" && !/^[1-9]\d{0,6}$/.test(v)) errors[input.key] = `${input.label}は1以上の整数で入力してください`;
+      if (input.type === "datetime" && !DATETIME_UTC.test(v)) errors[input.key] = `${input.label}の形式が正しくありません`;
+      values[input.key] = v;
+    }
+  }
+  return { values, errors };
+}
+
+/** SQL リテラル。seed はこれだけを通して値を埋め込む */
+export function quote(value) {
+  if (value === null || value === undefined) return "NULL";
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new Error("数値が不正です");
+    return String(value);
+  }
+  return `'${String(value).replaceAll("'", "''")}'`;
+}
+
+function voidConfigSource(workerName) {
+  return `// このファイルは構成プログラム（tools/compose.mjs）が生成する。手で編集しない。
+import { defineConfig } from "void/config";
+
+export default defineConfig({
+  routing: {
+    typedRoutes: true,
+  },
+  head: {
+    titleTemplate: "%s",
+    htmlAttrs: { lang: "ja" },
+    meta: [
+      { charset: "utf-8" },
+      { name: "viewport", content: "width=device-width, initial-scale=1" },
+    ],
+  },
+  worker: {
+    compatibility_date: "2026-03-24",
+  },
+  cloudflare: {
+    name: ${JSON.stringify(workerName)},
+  },
+});
+`;
+}
+
+function compositionSource(presetId, manifests) {
+  const ident = (id) => id.replace(/[^a-zA-Z0-9]/g, "_") + "Module";
+  return `// このファイルは構成プログラム（tools/compose.mjs）が生成する。手で編集しない。
+${manifests.map((m) => `import ${ident(m.id)} from "./modules/${m.id}";`).join("\n")}
+import type { ServerModule } from "./modules/server-types";
+
+export const PRESET_ID = ${JSON.stringify(presetId)};
+export const modules: ServerModule[] = [${manifests.map((m) => ident(m.id)).join(", ")}];
+`;
+}
+
+function schemaSource(manifests) {
+  return `// このファイルは構成プログラム（tools/compose.mjs）が生成する。手で編集しない。
+// 有効なモジュールのテーブルだけを再エクスポートし、マイグレーションはここから生成される。
+${manifests.map((m) => `export * from "../src/modules/${m.id}/schema";`).join("\n")}
+`;
+}
+
+function runVoid(appDir, args, log) {
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(process.execPath, [VOID_CLI, ...args], { cwd: appDir, env: { ...process.env, CI: "1" } });
+    let output = "";
+    const onData = (chunk) => {
+      output += chunk;
+      log(String(chunk));
+    };
+    child.stdout.on("data", onData);
+    child.stderr.on("data", onData);
+    child.on("error", reject);
+    child.on("close", (code) => (code === 0 ? resolvePromise(output) : reject(new Error(`void ${args.join(" ")} が失敗しました（終了コード ${code}）`))));
+  });
+}
+
+function listMigrations(appDir) {
+  const dir = join(appDir, "db/migrations");
+  return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".sql")).sort() : [];
+}
+
+/**
+ * 構成を組み立てる。
+ * @param {object} o
+ * @param {string} [o.outDir]     ワークスペース（省略時は inPlace）
+ * @param {boolean} [o.inPlace]   リポジトリの app/ をそのまま組み直す（Deploy ボタン経路の既定構成）
+ * @param {string} o.presetId
+ * @param {Record<string,string>} o.inputs
+ * @param {string} [o.workerName]
+ * @param {(line: string) => void} [o.log]
+ */
+export async function compose({ outDir, inPlace = false, presetId, inputs, workerName = DEFAULT_WORKER_NAME, log = (s) => process.stdout.write(s) }) {
+  checkNodeVersion();
+  if (!WORKER_NAME.test(workerName)) throw new Error("公開名は英小文字・数字・ハイフンで、63文字以内にしてください");
+  const catalog = await loadCatalog();
+  const manifests = resolveModules(catalog, presetId);
+  const { values, errors } = validateInputs(manifests, inputs, { useDefaults: inPlace });
+  if (Object.keys(errors).length > 0) {
+    const e = new Error("入力に誤りがあります");
+    e.fieldErrors = errors;
+    throw e;
+  }
+
+  const workspace = inPlace ? PACKAGE_ROOT : resolve(outDir);
+  const appDir = inPlace ? TEMPLATE_APP : join(workspace, "app");
+  const instanceFile = join(workspace, inPlace ? "app/instance.json" : "instance.json");
+  const previous = existsSync(instanceFile) ? JSON.parse(readFileSync(instanceFile, "utf8")) : null;
+
+  // 1. コードを写す（ワークスペース固有の状態 = db/migrations, void.lock.json, .void は残す）
+  if (!inPlace) {
+    mkdirSync(appDir, { recursive: true });
+    for (const entry of COPY_ENTRIES) {
+      const from = join(TEMPLATE_APP, entry);
+      if (!existsSync(from)) continue;
+      rmSync(join(appDir, entry), { recursive: true, force: true });
+      cpSync(from, join(appDir, entry), { recursive: true });
+    }
+    log(`✓ アプリのコードを用意しました（${appDir}）\n`);
+  }
+
+  // 2. 構成を書く
+  mkdirSync(join(appDir, "db"), { recursive: true });
+  writeFileSync(join(appDir, "src/composition.generated.ts"), compositionSource(presetId, manifests));
+  writeFileSync(join(appDir, "db/schema.ts"), schemaSource(manifests), { flag: "w" });
+  writeFileSync(join(appDir, "void.config.ts"), voidConfigSource(workerName));
+  log(`✓ 構成を組み立てました：${manifests.map((m) => m.label).join("、")}\n`);
+
+  // 3. マイグレーション。デプロイ済みの履歴は書き換えず、差分だけを足す
+  const fresh = inPlace || !previous;
+  if (fresh) rmSync(join(appDir, "db/migrations"), { recursive: true, force: true });
+  const before = new Set(listMigrations(appDir));
+  await runVoid(appDir, ["db", "generate"], () => {});
+  const created = listMigrations(appDir).filter((f) => !before.has(f));
+
+  const newlyEnabled = manifests.filter((m) => !previous?.modules?.includes(m.id) || fresh);
+  const seedSql = newlyEnabled.flatMap((m) => m.seed?.(values, quote) ?? []);
+  if (seedSql.length > 0) {
+    if (created.length !== 1) throw new Error("初期データを入れるマイグレーションを特定できませんでした");
+    const file = join(appDir, "db/migrations", created[0]);
+    const body = readFileSync(file, "utf8").trimEnd();
+    writeFileSync(
+      file,
+      `${body}\n--> statement-breakpoint\n-- 初期データ（構成プログラムが追記）\n${seedSql.join("\n--> statement-breakpoint\n")}\n`,
+    );
+  }
+  log(created.length > 0 ? `✓ データベースの変更を用意しました（${created.join(", ")}）\n` : "✓ データベースの変更はありません\n");
+
+  // 4. 記録（次に組み直すときの差分の基準）
+  const instance = { presetId, modules: manifests.map((m) => m.id), inputs: values, workerName };
+  writeFileSync(instanceFile, `${JSON.stringify(instance, null, 2)}\n`);
+  return { appDir, workspace, instance, migrations: created };
+}
+
+// CLI
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const args = process.argv.slice(2);
+  const opts = { inputs: {} };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--in-place") opts.inPlace = true;
+    else if (a === "--out") opts.outDir = args[++i];
+    else if (a === "--preset") opts.presetId = args[++i];
+    else if (a === "--worker") opts.workerName = args[++i];
+    else if (a === "--input") {
+      const [k, ...v] = args[++i].split("=");
+      opts.inputs[k] = v.join("=");
+    } else throw new Error(`不明な引数: ${a}`);
+  }
+  if (!opts.presetId) opts.presetId = (await loadCatalog()).defaultPresetId;
+  if (!opts.inPlace && !opts.outDir) throw new Error("--in-place か --out を指定してください");
+  compose(opts).catch((e) => {
+    console.error(`✗ ${e.message}`);
+    if (e.fieldErrors) console.error(e.fieldErrors);
+    process.exit(1);
+  });
+}

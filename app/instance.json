@@ -1,0 +1,10 @@
+{
+  "presetId": "simple",
+  "modules": [
+    "core"
+  ],
+  "inputs": {
+    "campaignName": "申込受付"
+  },
+  "workerName": "moushikomi-template"
+}

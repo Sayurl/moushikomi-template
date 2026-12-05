@@ -1,3 +1,4 @@
+// このファイルは構成プログラム（tools/compose.mjs）が生成する。手で編集しない。
 import { defineConfig } from "void/config";
 
 export default defineConfig({
@@ -14,5 +15,8 @@ export default defineConfig({
   },
   worker: {
     compatibility_date: "2026-03-24",
+  },
+  cloudflare: {
+    name: "moushikomi-template",
   },
 });

@@ -1,0 +1,34 @@
+/**
+ * モジュール（背骨＋着脱パーツ）の型。
+ *
+ * - manifest.ts: 実行時の依存を持たない純データ。セットアップウィザードと構成プログラム（Node）が読む
+ * - schema.ts:   そのモジュールのテーブル定義。有効なモジュールの schema だけが db/schema.ts から再エクスポートされ、
+ *                マイグレーションはそこから生成される（＝有効化したモジュールのテーブルだけが DB にできる）
+ * - index.ts:    サーバー側のフック（受付条件、受付後処理、表示用の情報）
+ */
+
+/** ウィザードで集める入力項目 */
+export interface ModuleInput {
+  key: string;
+  label: string;
+  type: "text" | "number" | "datetime";
+  required: boolean;
+  help?: string;
+  /** Deploy ボタン経路など、入力が無いときに使う既定値 */
+  defaultValue?: string;
+}
+
+export interface ModuleManifest {
+  id: string;
+  label: string;
+  description: string;
+  /** 背骨は常に有効 */
+  required?: boolean;
+  dependsOn?: string[];
+  inputs: ModuleInput[];
+  /**
+   * 初期データの SQL。構成の組み立て時に、ウィザードの入力から1回だけ作られる。
+   * 値は必ず quote() を通すこと（構成プログラムが渡す）。
+   */
+  seed?: (inputs: Record<string, string>, quote: (value: string | number | null) => string) => string[];
+}

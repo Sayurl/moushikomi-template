@@ -5,13 +5,23 @@ import "../style.css";
 const STATUS_LABEL = { received: "受付", confirmed: "確認", accepted: "確定" } as const;
 
 /** 管理画面：申込一覧。1申込 = 1行。狭い画面では行がカード状に縦積みになる */
-export default function AdminListPage({ applications }: Props) {
+export default function AdminListPage({ campaign, notes, applications }: Props) {
   const payloadFields = formFields.filter((f) => f.type !== "email");
 
   return (
     <main className="page page-wide">
       <h1>申込一覧</h1>
-      <p className="lead">{applications.length} 件</p>
+      <p className="lead">
+        {campaign ? `${campaign.name}・${campaign.status === "open" ? "受付中" : "締切"}・` : ""}
+        {applications.length} 件
+      </p>
+      {notes.length > 0 && (
+        <ul className="notes">
+          {notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      )}
       {applications.length === 0 ? (
         <p className="notice">まだ申込はありません。</p>
       ) : (

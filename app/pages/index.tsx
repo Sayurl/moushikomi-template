@@ -4,13 +4,13 @@ import type { Props } from "./index.server";
 import "./style.css";
 
 /** 公開フォーム。項目は src/form-definition.ts の定義を固定レンダラーで描く（1カラム縦フロー） */
-export default function ApplicationFormPage({ campaign }: Props) {
+export default function ApplicationFormPage({ campaign, notes }: Props) {
   const form = useForm("/", emptyValues, { throwOnError: false });
 
   if (!campaign || campaign.status !== "open") {
     return (
       <main className="page">
-        <h1>申込フォーム</h1>
+        <h1>{campaign?.name ?? "申込フォーム"}</h1>
         <p className="notice">現在この申込は受け付けていません。</p>
       </main>
     );
@@ -20,6 +20,13 @@ export default function ApplicationFormPage({ campaign }: Props) {
     <main className="page">
       <h1>{campaign.name}</h1>
       <p className="lead">以下の項目を入力して送信してください。</p>
+      {notes.length > 0 && (
+        <ul className="notes">
+          {notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      )}
       <Form form={form} className="app-form">
         {formFields.map((field) => {
           const id = `field-${field.name}`;

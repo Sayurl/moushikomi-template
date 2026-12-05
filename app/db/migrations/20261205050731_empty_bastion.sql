@@ -11,11 +11,9 @@ CREATE TABLE `applications` (
 CREATE TABLE `campaigns` (
 	`id` text PRIMARY KEY NOT NULL,
 	`name` text NOT NULL,
-	`capacity` integer,
-	`deadline` text,
 	`status` text DEFAULT 'open' NOT NULL,
 	`created_at` text DEFAULT (datetime('now')) NOT NULL
 );
 --> statement-breakpoint
--- 既定キャンペーン（手で追記）。デプロイ直後から受付できるよう、設定作業なしで1件用意する
-INSERT INTO `campaigns` (`id`, `name`, `status`) VALUES ('default', '申込受付', 'open');
+-- 初期データ（構成プログラムが追記）
+INSERT INTO campaigns (id, name, status) VALUES ('default', '申込受付', 'open');
