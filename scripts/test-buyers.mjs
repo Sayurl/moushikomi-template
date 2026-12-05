@@ -105,6 +105,9 @@ const buyerB = await register("apply-b");
 async function apply(jar, suffix) {
   const fields = new URLSearchParams({
     name: `買い手${suffix}`, email: `apply-${suffix}-${marker}@example.test`, message: "テスト",
+    recipient_name: `買い手${suffix}`, recipient_kana: "テスト",
+    postal_code: "1000001", phone: "0312345678", address1: "東京都", address2: "",
+    order: "テスト",
   });
   const result = await jar.request("/", "POST", fields.toString(), {
     "Content-Type": "application/x-www-form-urlencoded",
@@ -139,7 +142,11 @@ const changeMode = await fetch(new URL("/admin/buyers-settings", base), {
 assert.equal(changeMode.status, 204);
 const guestReject = await fetch(new URL("/", base), {
   method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
-  body: new URLSearchParams({ name: "guest", email: `guest-${marker}@example.test`, message: "test" }),
+  body: new URLSearchParams({
+    name: "guest", email: `guest-${marker}@example.test`, message: "test",
+    recipient_name: "guest", recipient_kana: "テスト", postal_code: "1000001",
+    phone: "0312345678", address1: "東京都", address2: "", order: "test",
+  }),
 });
 assert.equal(guestReject.status, 409);
 assert.match(await guestReject.text(), /会員ログイン/);

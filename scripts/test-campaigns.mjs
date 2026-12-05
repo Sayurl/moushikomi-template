@@ -30,11 +30,11 @@ const originalShipping = sqlite.prepare("SELECT sender FROM shipping_settings WH
   .get("default");
 process.on("exit", () => {
   try {
-    sqlite.prepare("UPDATE campaign_limits SET capacity = ? WHERE campaign_id = ?")
-      .run(defaultLimit.capacity, "default");
+    sqlite.prepare("UPDATE campaign_limits SET capacity = ?, deadline = ? WHERE campaign_id = ?")
+      .run(defaultLimit.capacity, defaultLimit.deadline, "default");
     sqlite.prepare("UPDATE campaigns SET status = ? WHERE id = ?").run(defaultStatus, "default");
-    sqlite.prepare("UPDATE campaign_limits SET capacity = ? WHERE campaign_id = ?")
-      .run(defaultLimit.capacity, id);
+    sqlite.prepare("UPDATE campaign_limits SET capacity = ?, deadline = ? WHERE campaign_id = ?")
+      .run(defaultLimit.capacity, defaultLimit.deadline, id);
     sqlite.prepare("UPDATE campaigns SET status = 'closed' WHERE id = ?").run(id);
     sqlite.prepare("UPDATE buyer_settings SET mode = ? WHERE campaign_id = ?")
       .run(originalBuyerMode, "default");
@@ -87,6 +87,14 @@ for (const [table, query] of Object.entries({
 }
 assert.equal(sqlite.prepare("SELECT count(*) AS count FROM campaign_limits WHERE campaign_id = ?")
   .get(id).count, 1, "capacity configuration is copied but its consumed count is not");
+sqlite.prepare("DELETE FROM campaign_limits WHERE campaign_id = ?").run(id);
+const emptyCapacity = await form({ operation: "update", id, name: `Campaign ${marker}`, status: "closed",
+  capacity: "", deadlineLocal: "" });
+assert.ok([302, 303].includes(emptyCapacity.status), "missing capacity settings should be created on save");
+assert.equal(sqlite.prepare("SELECT capacity FROM campaign_limits WHERE campaign_id = ?").get(id).capacity,
+  Number.MAX_SAFE_INTEGER, "an empty capacity should be stored as no limit");
+const unlimitedList = await fetch(new URL(`/admin?c=${id}`, base), { headers });
+assert.doesNotMatch(await unlimitedList.text(), /定員 /, "no capacity should not show a numeric capacity line");
 const closed = await fetch(new URL(`/c/${id}`, base));
 assert.equal(closed.status, 200);
 assert.match(await closed.text(), /受付は終了しました/);
@@ -123,6 +131,44 @@ async function submit(path, label) {
 }
 
 const emailA = await submit("/c/default", "A");
+await submit("/c/default", "A-capacity-existing");
+const receivedA = sqlite.prepare("SELECT count(*) AS count FROM applications WHERE campaign_id = ?")
+  .get("default").count;
+const capacityUpdate = await form({ operation: "update", id: "default", name: defaultName,
+  status: "open", capacity: String(receivedA + 1) });
+assert.ok([302, 303].includes(capacityUpdate.status), "capacity edit should save");
+const deadlineUpdate = await form({ operation: "update", id: "default", name: defaultName,
+  status: "open", capacity: String(receivedA + 1), deadlineLocal: "2027-01-01T12:34",
+  deadlineOffset: "-540" });
+assert.ok([302, 303].includes(deadlineUpdate.status), "local deadline should save");
+const savedDeadline = "2027-01-01 03:34:00";
+assert.equal(sqlite.prepare("SELECT deadline FROM campaign_limits WHERE campaign_id = ?")
+  .get("default").deadline, savedDeadline, "local deadline must be converted to UTC on the server");
+const noScriptSave = await form({ operation: "update", id: "default", name: defaultName,
+  status: "open", capacity: String(receivedA + 1) });
+assert.ok([302, 303].includes(noScriptSave.status));
+assert.equal(sqlite.prepare("SELECT deadline FROM campaign_limits WHERE campaign_id = ?")
+  .get("default").deadline, savedDeadline, "saving without JS deadline fields must preserve the deadline");
+const invalidDeadline = await form({ operation: "update", id: "default", name: defaultName,
+  status: "open", capacity: String(receivedA + 1), deadlineLocal: "2026-02-30T09:30",
+  deadlineOffset: "-540" });
+assert.equal(invalidDeadline.status, 400, "invalid local deadline must be rejected");
+const capacityList = await (await fetch(new URL("/admin?c=default", base), { headers })).text();
+assert.match(capacityList, new RegExp(`定員 ${receivedA + 1} 名（残り 1 名）`),
+  "the application list should show the edited remaining capacity");
+const smallerCapacity = await form({ operation: "update", id: "default", name: defaultName,
+  status: "open", capacity: String(receivedA - 1) });
+assert.equal(smallerCapacity.status, 400, "capacity below received applications should be rejected");
+assert.match(await smallerCapacity.text(), /受付済み/);
+assert.equal(sqlite.prepare("SELECT capacity FROM campaign_limits WHERE campaign_id = ?")
+  .get("default").capacity, receivedA + 1, "rejected capacity edit must not change the saved value");
+const fillsA = await postApplication("/c/default", "A-last");
+assert.ok([302, 303].includes(fillsA.response.status), "the last available capacity slot should accept");
+const overA = await postApplication("/c/default", "A-over");
+assert.equal(overA.response.status, 409, "a full campaign must reject submissions");
+const reopenA = await form({ operation: "update", id: "default", name: defaultName,
+  status: "open", capacity: "1000000" });
+assert.ok([302, 303].includes(reopenA.status));
 
 const duplicate = await form({ operation: "create", name: "duplicate", id, sourceId: "default" });
 assert.equal(duplicate.status, 409, "duplicate campaign IDs must be rejected");
@@ -184,10 +230,31 @@ if (noPaymentBase) {
   });
   assert.equal(noPayment.status, 400, "price edits must be rejected when payment modules are disabled");
 }
+const noCapacityBase = process.env.CAMPAIGNS_NO_CAPACITY_URL;
+if (noCapacityBase) {
+  const noCapacityPage = await fetch(new URL("/admin/campaigns?c=default", noCapacityBase), { headers });
+  assert.equal(noCapacityPage.status, 200);
+  assert.doesNotMatch(await noCapacityPage.text(), /name="capacity"/,
+    "capacity fields must be hidden when the module is disabled");
+  const noCapacity = await fetch(new URL("/admin/campaigns?c=default", noCapacityBase), {
+    method: "POST", headers, body: new URLSearchParams({ operation: "update", id: "default",
+      name: "no capacity", status: "open", capacity: "2" }), redirect: "manual",
+  });
+  assert.equal(noCapacity.status, 400, "capacity edits must be rejected when the module is disabled");
+}
 const emailB = await submit(`/c/${id}`, "B");
 const aCount = sqlite.prepare("SELECT count(*) AS count FROM applications WHERE campaign_id = ?")
   .get("default").count;
 const bCount = sqlite.prepare("SELECT count(*) AS count FROM applications WHERE campaign_id = ?").get(id).count;
+const aCapacityBeforeB = sqlite.prepare("SELECT capacity FROM campaign_limits WHERE campaign_id = ?")
+  .get("default").capacity;
+const editB = await form({ operation: "update", id, name: `Campaign ${marker}`, status: "open",
+  capacity: String(bCount + 3) });
+assert.ok([302, 303].includes(editB.status), "campaign B capacity edit should save");
+assert.equal(sqlite.prepare("SELECT capacity FROM campaign_limits WHERE campaign_id = ?").get(id).capacity,
+  bCount + 3, "campaign B capacity should be stored independently");
+assert.equal(sqlite.prepare("SELECT capacity FROM campaign_limits WHERE campaign_id = ?")
+  .get("default").capacity, aCapacityBeforeB, "campaign B edit must not change campaign A capacity");
 sqlite.prepare("UPDATE campaign_limits SET capacity = ? WHERE campaign_id = ?").run(aCount, "default");
 sqlite.prepare("UPDATE campaign_limits SET capacity = ? WHERE campaign_id = ?").run(bCount + 1, id);
 const fullA = await postApplication("/c/default", "A-full");
@@ -200,10 +267,10 @@ assert.equal(sqlite.prepare("SELECT status FROM campaigns WHERE id = ?").get(id)
   "campaign B must close when its independent capacity is reached");
 const overB = await postApplication(`/c/${id}`, "B-over");
 assert.equal(overB.response.status, 409, "campaign B must reject submissions after reaching its capacity");
-sqlite.prepare("UPDATE campaign_limits SET capacity = ? WHERE campaign_id = ?")
-  .run(defaultLimit.capacity, "default");
-sqlite.prepare("UPDATE campaign_limits SET capacity = ? WHERE campaign_id = ?")
-  .run(defaultLimit.capacity, id);
+sqlite.prepare("UPDATE campaign_limits SET capacity = ?, deadline = ? WHERE campaign_id = ?")
+  .run(defaultLimit.capacity, defaultLimit.deadline, "default");
+sqlite.prepare("UPDATE campaign_limits SET capacity = ?, deadline = ? WHERE campaign_id = ?")
+  .run(defaultLimit.capacity, defaultLimit.deadline, id);
 sqlite.prepare("UPDATE campaigns SET status = 'open' WHERE id IN (?, ?)").run("default", id);
 const copiedForm = await fetch(new URL(`/c/${id}`, base));
 assert.equal(copiedForm.status, 200);

@@ -107,6 +107,9 @@ for (const operation of [
 const viewerSession = await enrollAndSignIn(viewer);
 const staffSession = await enrollAndSignIn(staff);
 assert.equal((await viewerSession.request("/admin?c=default")).response.status, 200);
+assert.equal((await viewerSession.request("/admin/campaigns", "POST", {
+  operation: "update", id: "default", name: "viewer attempt", status: "open", capacity: "999",
+})).response.status, 403, "viewer must not edit campaign capacity");
 for (const operation of [
   { operation: "create", name: "viewer campaign", sourceId: "default" },
   { operation: "update", id: "default", name: "default", status: "closed" },
@@ -213,6 +216,13 @@ async function createApplication(markerValue) {
     name: `Staff test ${markerValue}`,
     email: `app-${markerValue}@example.test`,
     message: "staff test application",
+    recipient_name: `Staff test ${markerValue}`,
+    recipient_kana: "テスト",
+    postal_code: "1000001",
+    phone: "0312345678",
+    address1: "東京都",
+    address2: "",
+    order: "staff test application",
   });
   const response = await fetch(new URL("/", base), {
     method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },

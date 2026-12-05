@@ -3,6 +3,7 @@ import { applications } from "../core/schema";
 import type { ServerModule } from "../server-types";
 import { campaignLimits } from "./schema";
 import { manifest } from "./manifest";
+import { UNLIMITED_CAPACITY } from "../../campaign-policy";
 
 const TIME_ZONE = "Asia/Tokyo";
 
@@ -56,7 +57,8 @@ const capacity: ServerModule = {
   async describe(campaignId) {
     const s = await load(campaignId);
     if (!s) return [];
-    const lines = [`定員 ${s.capacity} 名（残り ${Math.max(0, s.capacity - s.count)} 名）`];
+    const lines = s.capacity === UNLIMITED_CAPACITY ? []
+      : [`定員 ${s.capacity} 名（残り ${Math.max(0, s.capacity - s.count)} 名）`];
     if (s.deadline) lines.push(`締切 ${formatDeadline(s.deadline)}`);
     return lines;
   },

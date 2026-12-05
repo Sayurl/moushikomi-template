@@ -5,6 +5,7 @@ import { db, desc } from "void/db";
 import { isDenied, requireCapability } from "../../src/staff/authorize";
 import { modules } from "../../src/composition.generated";
 import { campaignForRequest } from "../../src/campaigns";
+import { campaignLimits } from "../../src/modules/capacity/schema";
 
 export type Props = InferProps<typeof loader>;
 export const loader = defineHandler(async context => {
@@ -16,6 +17,9 @@ export const loader = defineHandler(async context => {
   return {
     campaigns: await db.select().from(campaigns).orderBy(desc(campaigns.createdAt)),
     paymentEnabled: modules.some(module => ["stripe", "bank-transfer"].includes(module.manifest.id)),
+    capacityEnabled: modules.some(module => module.manifest.id === "capacity"),
+    capacitySettings: modules.some(module => module.manifest.id === "capacity")
+      ? await db.select().from(campaignLimits) : [],
     selectedId: selected?.id ?? "default",
   };
 });
