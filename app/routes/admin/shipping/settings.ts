@@ -1,3 +1,4 @@
+import { isDenied, requireCapability } from "../../../src/staff/authorize";
 import { defineHandler } from "void";
 import { db, eq } from "void/db";
 import { shippingSettings } from "../../../src/modules/shipping/schema";
@@ -5,6 +6,8 @@ import { CAMPAIGN_ID } from "../../../src/form/revisions";
 import { shippingEnabled } from "../../../src/modules/shipping/enabled";
 
 export const POST = defineHandler(async context => {
+  const actor = await requireCapability(context, "settings.manage");
+  if (isDenied(actor)) return actor;
   if (!shippingEnabled()) return new Response("Not found", { status: 404 });
   const form = await context.req.formData();
   const value = (key: string) => String(form.get(key) ?? "").trim();

@@ -4,9 +4,12 @@ import type { InferProps } from "void";
 import { and, db, eq, desc } from "void/db";
 import { DEFAULT_FIELDS, type FormField } from "../../src/form/fields";
 import { CAMPAIGN_ID, publishedFields } from "../../src/form/revisions";
+import { isDenied, requireCapability } from "../../src/staff/authorize";
 
 export type Props = InferProps<typeof loader>;
 export const loader = defineHandler(async context => {
+  const actor = await requireCapability(context, "forms.manage");
+  if (isDenied(actor)) return actor;
   context.header("Cache-Control", "private, no-store");
 
   const [draft] = await db.select()

@@ -2,7 +2,8 @@
   "presetId": "simple",
   "extraModules": [],
   "modules": [
-    "core"
+    "core",
+    "staff"
   ],
   "inputs": {
     "campaignName": "申込受付"

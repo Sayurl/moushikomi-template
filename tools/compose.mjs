@@ -23,7 +23,7 @@ const WORKER_NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const DATETIME_UTC = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 
 /** テンプレートの app/ からワークスペースへ写すもの（ワークスペース固有の状態は写さない） */
-const COPY_ENTRIES = ["pages", "src", "public", "routes", "middleware", "vite.config.ts", "tsconfig.json"];
+const COPY_ENTRIES = ["pages", "src", "public", "routes", "middleware", "auth.ts", "vite.config.ts", "tsconfig.json"];
 
 export function checkNodeVersion() {
   const [major, minor] = process.versions.node.split(".").map(Number);
