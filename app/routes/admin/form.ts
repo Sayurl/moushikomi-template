@@ -3,6 +3,7 @@ import { defineHandler } from "void";
 import { and, db, eq } from "void/db";
 import { validateFields, type FormField } from "../../src/form/fields";
 import { CAMPAIGN_ID, fieldsHash } from "../../src/form/revisions";
+import { isDenied, requireCapability } from "../../src/staff/authorize";
 
 const responseHeaders = {
   "Content-Type": "application/json; charset=utf-8",
@@ -30,6 +31,8 @@ interface CheckResult {
 }
 
 export const POST = defineHandler(async context => {
+  const actor = await requireCapability(context, "forms.manage");
+  if (isDenied(actor)) return actor;
   const body = await context.req.json().catch(() => null);
   if (body?.operation === "save") return saveDraft(body.fields);
   if (body?.operation === "check") return saveCheckResult(body.result);
