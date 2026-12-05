@@ -1,5 +1,5 @@
 import { sql } from "void/db";
-import { integer, sqliteTable, text } from "void/schema-d1";
+import { integer, sqliteTable, text, uniqueIndex } from "void/schema-d1";
 
 /**
  * キャンペーン（1つの受付単位）。原則は「1キャンペーン = 1つの D1」だが、v0 は単一キャンペーン（id=default）。
@@ -11,6 +11,7 @@ export const campaigns = sqliteTable("campaigns", {
   status: text("status", { enum: ["open", "closed"] }).notNull().default("open"),
   /** 申込の状態の流れ（JSON 配列。src/status/flow.ts）。null は既定の流れ */
   statusFlow: text("status_flow"),
+  priceYen: integer("price_yen"),
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
 });
 
@@ -28,6 +29,20 @@ export const applications = sqliteTable("applications", {
   email: text("email").notNull(),
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
 });
+
+export const payments = sqliteTable("payments", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  applicationId: integer("application_id").notNull().references(() => applications.id),
+  method: text("method", { enum: ["stripe", "bank_transfer"] }).notNull(),
+  amount: integer("amount").notNull(),
+  paidAmount: integer("paid_amount"),
+  status: text("status", { enum: ["created", "paid", "expired", "cancelled"] }).notNull().default("created"),
+  externalRef: text("external_ref"),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+  paidAt: text("paid_at"),
+}, (table) => ({
+  externalRefUnique: uniqueIndex("payments_method_external_ref_unique").on(table.method, table.externalRef),
+}));
 
 export const shipments = sqliteTable("shipments", {
   id: integer("id").primaryKey({ autoIncrement: true }),

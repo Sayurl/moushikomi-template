@@ -6,7 +6,8 @@
     "staff"
   ],
   "inputs": {
-    "campaignName": "申込受付"
+    "campaignName": "申込受付",
+    "priceYen": ""
   },
   "workerName": "moushikomi-template"
 }

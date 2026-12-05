@@ -26,6 +26,7 @@ CREATE TABLE `campaigns` (
 	`name` text NOT NULL,
 	`status` text DEFAULT 'open' NOT NULL,
 	`status_flow` text,
+	`price_yen` integer,
 	`created_at` text DEFAULT (datetime('now')) NOT NULL
 );
 --> statement-breakpoint
@@ -66,6 +67,20 @@ CREATE TABLE `mail_settings` (
 	FOREIGN KEY (`campaign_id`) REFERENCES `campaigns`(`id`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint
+CREATE TABLE `payments` (
+	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+	`application_id` integer NOT NULL,
+	`method` text NOT NULL,
+	`amount` integer NOT NULL,
+	`paid_amount` integer,
+	`status` text DEFAULT 'created' NOT NULL,
+	`external_ref` text,
+	`created_at` text DEFAULT (datetime('now')) NOT NULL,
+	`paid_at` text,
+	FOREIGN KEY (`application_id`) REFERENCES `applications`(`id`) ON UPDATE no action ON DELETE no action
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `payments_method_external_ref_unique` ON `payments` (`method`,`external_ref`);--> statement-breakpoint
 CREATE TABLE `shipments` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`application_id` integer NOT NULL,
@@ -167,4 +182,4 @@ CREATE TABLE `verification` (
 CREATE INDEX `verification_identifier_idx` ON `verification` (`identifier`);
 --> statement-breakpoint
 -- 初期データ（構成プログラムが追記）
-INSERT INTO campaigns (id, name, status, status_flow) VALUES ('default', '申込受付', 'open', NULL);
+INSERT INTO campaigns (id, name, status, status_flow, price_yen) VALUES ('default', '申込受付', 'open', NULL, NULL);

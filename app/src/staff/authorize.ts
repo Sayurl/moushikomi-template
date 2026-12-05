@@ -65,3 +65,15 @@ export async function requireCapability(c: CloudContext, capability: Capability)
 export function isDenied(value: Actor | Response): value is Response {
   return value instanceof Response;
 }
+
+/**
+ * 銀行振込の明細の取り込みと入金の確定。明細には他の取引も含まれる（payments.view）うえ、
+ * 反映すると申込の状態が入金済に変わる（applications.updateStatus）ので、両方を求める。
+ */
+export async function requireBankAccess(c: CloudContext): Promise<Actor | Response> {
+  const actor = await requireCapability(c, "payments.view");
+  if (isDenied(actor)) return actor;
+  return actor.capabilities.includes("applications.updateStatus")
+    ? actor
+    : c.text("この操作を行う権限がありません。", 403);
+}

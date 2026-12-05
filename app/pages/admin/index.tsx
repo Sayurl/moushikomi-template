@@ -63,6 +63,10 @@ export default function AdminListPage({ campaign, notes, applications, fields, s
         {modules.some(module => module.manifest.id === "shipping") && actor.capabilities.includes("shipping.manage") && (
           <a className="button-link" href="/admin/shipping">配送</a>
         )}{" "}
+        {modules.some(module => module.manifest.id === "bank-transfer") &&
+          actor.capabilities.includes("payments.view") && actor.capabilities.includes("applications.updateStatus") && (
+          <a className="button-link" href="/admin/bank">銀行振込の入金確認</a>
+        )}{" "}
         {actor.capabilities.includes("applications.export") && (
           <a className="button-link" href="/admin/export" download>CSV で書き出す</a>
         )}{" "}
