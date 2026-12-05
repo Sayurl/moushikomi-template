@@ -1,7 +1,7 @@
-import { sendEmail } from "void/email";
 import { db, eq } from "void/db";
 import { campaigns } from "../core/schema";
 import { publishedFields } from "../../form/revisions";
+import { MAIL_PROVIDERS, sendMail, type MailProviderId } from "../../mail";
 import type { ServerModule } from "../server-types";
 import { mailSettings } from "./schema";
 import { manifest } from "./manifest";
@@ -19,7 +19,7 @@ const confirmMail: ServerModule = {
     try {
       const [campaign] = await db.select({ name: campaigns.name }).from(campaigns).where(eq(campaigns.id, campaignId));
       const [settings] = await db
-        .select({ replyTo: mailSettings.replyTo })
+        .select({ replyTo: mailSettings.replyTo, provider: mailSettings.provider, mailFrom: mailSettings.mailFrom })
         .from(mailSettings)
         .where(eq(mailSettings.campaignId, campaignId));
       if (!campaign) return;
@@ -45,22 +45,19 @@ const confirmMail: ServerModule = {
           : "このメールは送信専用です。返信いただいてもお答えできません。",
       ].join("\n");
 
-      const result = await sendEmail({
-        to: email,
-        subject: `【受付完了】${campaign.name}（受付番号 ${receiptCode}）`,
-        text,
-        ...(replyTo ? { replyTo } : {}),
-      });
-
-      if (!result.ok) {
-        if ("error" in result) {
-          console.error("[confirm-mail] send failed", result.error.code);
-        } else {
-          for (const delivery of result.deliveries) {
-            if (!delivery.ok) console.error("[confirm-mail] delivery failed", delivery.error.code);
-          }
-        }
-      }
+      const provider = (MAIL_PROVIDERS as string[]).includes(settings?.provider ?? "")
+        ? (settings?.provider as MailProviderId)
+        : "cloudflare";
+      // 送信の失敗は sendMail が記録する（mail_log）。受付は成立しているので、ここでは止めない
+      await sendMail(
+        {
+          to: email,
+          subject: `【受付完了】${campaign.name}（受付番号 ${receiptCode}）`,
+          text,
+          ...(replyTo ? { replyTo } : {}),
+        },
+        { provider, from: settings?.mailFrom ?? null, purpose: "confirm" },
+      );
     } catch (error) {
       console.error("[confirm-mail] error", errorCode(error));
     }

@@ -9,6 +9,8 @@ export const campaigns = sqliteTable("campaigns", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   status: text("status", { enum: ["open", "closed"] }).notNull().default("open"),
+  /** 申込の状態の流れ（JSON 配列。src/status/flow.ts）。null は既定の流れ */
+  statusFlow: text("status_flow"),
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
 });
 
@@ -21,9 +23,8 @@ export const applications = sqliteTable("applications", {
     .notNull()
     .references(() => campaigns.id),
   payload: text("payload", { mode: "json" }).$type<Record<string, string>>().notNull(),
-  status: text("status", { enum: ["received", "confirmed", "accepted"] })
-    .notNull()
-    .default("received"),
+  /** 状態（src/status/flow.ts の語彙。値の検査はアプリ側） */
+  status: text("status").notNull().default("received"),
   email: text("email").notNull(),
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
 });
@@ -62,5 +63,18 @@ export const mailLog = sqliteTable("mail_log", {
   subject: text("subject").notNull(),
   ok: integer("ok").notNull(),
   errorCode: text("error_code"),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+});
+
+/** 申込への操作の記録（監査ログ）。状態の変更などを追記だけで残す */
+export const applicationEvents = sqliteTable("application_events", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  applicationId: integer("application_id")
+    .notNull()
+    .references(() => applications.id),
+  kind: text("kind").notNull(),
+  fromValue: text("from_value"),
+  toValue: text("to_value"),
+  actor: text("actor").notNull(),
   createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
 });

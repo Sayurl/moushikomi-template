@@ -448,3 +448,21 @@ h1 {
   border-radius: 6px;
   padding: 4px 8px;
 }
+
+.flow-select {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 16px;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.flow-select select {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  max-width: 100%;
+}

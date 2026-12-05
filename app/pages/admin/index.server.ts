@@ -1,10 +1,12 @@
 import { applications, campaigns } from "@schema";
 import { defineHandler, defineHead } from "void";
 import type { InferProps } from "void";
-import { and, db, desc, eq } from "void/db";
+import { db, desc, eq } from "void/db";
 import { z } from "zod";
 import { describeCampaign } from "../../src/accept";
 import { CAMPAIGN_ID, publishedFields } from "../../src/form/revisions";
+import { campaignFlow, changeStatus } from "../../src/status/change";
+import { DEFAULT_FLOWS, STATUSES } from "../../src/status/flow";
 
 // 認証（Cloudflare Access）は前段に付ける前提。現状は無認証で一覧を返す。
 export type Props = InferProps<typeof loader>;
@@ -22,6 +24,7 @@ export const loader = defineHandler(async (c) => {
     notes: await describeCampaign(CAMPAIGN_ID),
     applications: rows,
     fields: await publishedFields(),
+    statusFlow: await campaignFlow(CAMPAIGN_ID),
   };
 });
 
@@ -30,20 +33,26 @@ export const head = defineHead(() => ({
   meta: [{ name: "robots", content: "noindex, nofollow" }],
 }));
 
-export const APPLICATION_STATUSES = ["received", "confirmed", "accepted"] as const;
-
-/** 申込の状態を変える（受付 → 確認 → 確定。戻すこともできる） */
+/** 申込の状態を変える（流れの中のどれへでも。キャンセルはいつでも）と、状態の流れを選ぶ */
 export const actions = {
   status: defineHandler.withValidator({
     body: z.object({
       id: z.coerce.number().int().positive(),
-      status: z.enum(APPLICATION_STATUSES),
+      status: z.enum(STATUSES),
     }),
   })(async (c, { body }) => {
     c.header("Cache-Control", "private, no-store");
+    const result = await changeStatus(CAMPAIGN_ID, body.id, body.status, "admin");
+    // Void のクライアントは 4xx の text/plain 本文をそのまま表示に使う
+    if (!result.ok) return c.text(result.error, 409);
+  }),
+  flow: defineHandler.withValidator({
+    body: z.object({ flow: z.enum(["application", "sales"]) }),
+  })(async (c, { body }) => {
+    c.header("Cache-Control", "private, no-store");
     await db
-      .update(applications)
-      .set({ status: body.status })
-      .where(and(eq(applications.id, body.id), eq(applications.campaignId, CAMPAIGN_ID)));
+      .update(campaigns)
+      .set({ statusFlow: JSON.stringify(DEFAULT_FLOWS[body.flow]) })
+      .where(eq(campaigns.id, CAMPAIGN_ID));
   }),
 };

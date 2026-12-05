@@ -2,13 +2,17 @@ import { action } from "@void/react";
 import { useState } from "react";
 import { toJst } from "../../src/admin/csv";
 import type { FormField } from "../../src/form/fields";
+import { DEFAULT_FLOWS, selectableStatuses, STATUS_LABEL, type Status } from "../../src/status/flow";
 import type { Props } from "./index.server";
 import "../style.css";
 
-const STATUS_LABEL = { received: "受付", confirmed: "確認", accepted: "確定" } as const;
+const FLOW_CHOICES = [
+  { id: "application", label: "申込（受付 → 確認済み → 確定）" },
+  { id: "sales", label: "販売（受付 → 未入金 → 入金済 → 製作中 → 発送済 → 完了）" },
+] as const;
 
 /** 管理画面：申込一覧。1申込 = 1行。狭い画面では行がカード状に縦積みになる */
-export default function AdminListPage({ campaign, notes, applications, fields }: Props) {
+export default function AdminListPage({ campaign, notes, applications, fields, statusFlow }: Props) {
   const payloadFields = fields.filter((field: FormField) => field.type !== "email");
   const currentKeys = new Set(payloadFields.map(field => field.key));
   const rowPayloadKeys = applications.flatMap(application => {
@@ -47,6 +51,7 @@ export default function AdminListPage({ campaign, notes, applications, fields }:
           CSV で書き出す
         </a>
       </p>
+      <FlowSelect flow={statusFlow} />
       {applications.length === 0 ? (
         <p className="notice">まだ申込はありません。</p>
       ) : (
@@ -70,7 +75,7 @@ export default function AdminListPage({ campaign, notes, applications, fields }:
                 <td data-label="受付番号">{a.receiptCode}</td>
                 <td data-label="受付日時">{toJst(a.createdAt)}</td>
                 <td data-label="状態">
-                  <StatusSelect id={a.id} status={a.status} />
+                  <StatusSelect id={a.id} status={a.status} flow={statusFlow} />
                 </td>
                 <td data-label="メールアドレス">{a.email}</td>
                 {columns.map((f) => (
@@ -87,9 +92,9 @@ export default function AdminListPage({ campaign, notes, applications, fields }:
   );
 }
 
-function StatusSelect({ id, status }: { id: number; status: keyof typeof STATUS_LABEL }) {
+function StatusSelect({ id, status, flow }: { id: number; status: string; flow: Status[] }) {
   const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   return (
     <span className="status-cell">
       <select
@@ -98,21 +103,50 @@ function StatusSelect({ id, status }: { id: number; status: keyof typeof STATUS_
         disabled={saving}
         onChange={async (e) => {
           setSaving(true);
-          setFailed(false);
+          setError(null);
           const result = await action("/admin?status", {
-            data: { id, status: e.target.value as keyof typeof STATUS_LABEL },
-          }).catch(() => ({ ok: false }));
+            data: { id, status: e.target.value as Status },
+          }).catch(() => ({ ok: false as const, error: null }));
           setSaving(false);
-          if (!result.ok) setFailed(true);
+          if (!result.ok) {
+            const message = "error" in result && result.error instanceof Error ? result.error.message : null;
+            setError(message ?? "保存できませんでした");
+          }
         }}
       >
-        {Object.entries(STATUS_LABEL).map(([value, label]) => (
+        {selectableStatuses(flow, status).map((value) => (
           <option key={value} value={value}>
-            {label}
+            {STATUS_LABEL[value]}
           </option>
         ))}
       </select>
-      {failed && <span className="field-error">保存できませんでした</span>}
+      {error && <span className="field-error">{error}</span>}
     </span>
+  );
+}
+
+/** キャンペーンで使う状態の流れを選ぶ（使わない状態は一覧の選択肢から消える） */
+function FlowSelect({ flow }: { flow: Status[] }) {
+  const current = JSON.stringify(flow) === JSON.stringify(DEFAULT_FLOWS.sales) ? "sales" : "application";
+  const [saving, setSaving] = useState(false);
+  return (
+    <label className="flow-select">
+      状態の流れ
+      <select
+        value={current}
+        disabled={saving}
+        onChange={async (e) => {
+          setSaving(true);
+          await action("/admin?flow", { data: { flow: e.target.value as "application" | "sales" } }).catch(() => null);
+          setSaving(false);
+        }}
+      >
+        {FLOW_CHOICES.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
