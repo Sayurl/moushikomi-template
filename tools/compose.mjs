@@ -47,7 +47,7 @@ export async function loadCatalog(appDir = TEMPLATE_APP) {
 }
 
 /** プリセットから有効にするモジュールを解決する（背骨＋プリセット＋依存） */
-export function resolveModules(catalog, presetId) {
+export function resolveModules(catalog, presetId, extraModules = []) {
   const preset = catalog.presets.find((p) => p.id === presetId);
   if (!preset) throw new Error(`プリセット ${presetId} がありません`);
   const byId = new Map(catalog.manifests.map((m) => [m.id, m]));
@@ -59,7 +59,7 @@ export function resolveModules(catalog, presetId) {
     enabled.add(id);
     for (const dep of m.dependsOn ?? []) visit(dep);
   };
-  for (const id of preset.modules) visit(id);
+  for (const id of [...preset.modules, ...extraModules]) visit(id);
   return catalog.manifests.filter((m) => enabled.has(m.id));
 }
 
@@ -193,11 +193,19 @@ function listMigrations(appDir) {
  * @param {string} [o.workerName]
  * @param {(line: string) => void} [o.log]
  */
-export async function compose({ outDir, inPlace = false, presetId, inputs, workerName = DEFAULT_WORKER_NAME, log = (s) => process.stdout.write(s) }) {
+export async function compose({
+  outDir,
+  inPlace = false,
+  presetId,
+  extraModules = [],
+  inputs,
+  workerName = DEFAULT_WORKER_NAME,
+  log = (s) => process.stdout.write(s),
+}) {
   checkNodeVersion();
   if (!WORKER_NAME.test(workerName)) throw new Error("公開名は英小文字・数字・ハイフンで、63文字以内にしてください");
   const catalog = await loadCatalog();
-  const manifests = resolveModules(catalog, presetId);
+  const manifests = resolveModules(catalog, presetId, extraModules);
   const { values, errors } = validateInputs(manifests, inputs, { useDefaults: inPlace });
   if (Object.keys(errors).length > 0) {
     const e = new Error("入力に誤りがあります");
@@ -261,7 +269,7 @@ export async function compose({ outDir, inPlace = false, presetId, inputs, worke
   log(created.length > 0 ? `✓ データベースの変更を用意しました（${created.join(", ")}）\n` : "✓ データベースの変更はありません\n");
 
   // 4. 記録（次に組み直すときの差分の基準）
-  const instance = { presetId, modules: manifests.map((m) => m.id), inputs: values, workerName };
+  const instance = { presetId, extraModules, modules: manifests.map((m) => m.id), inputs: values, workerName };
   writeFileSync(instanceFile, `${JSON.stringify(instance, null, 2)}\n`);
   return { appDir, workspace, instance, migrations: created };
 }
@@ -275,6 +283,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     if (a === "--in-place") opts.inPlace = true;
     else if (a === "--out") opts.outDir = args[++i];
     else if (a === "--preset") opts.presetId = args[++i];
+    else if (a === "--module") (opts.extraModules ??= []).push(args[++i]);
     else if (a === "--worker") opts.workerName = args[++i];
     else if (a === "--input") {
       const [k, ...v] = args[++i].split("=");

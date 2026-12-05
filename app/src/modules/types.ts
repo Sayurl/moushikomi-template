@@ -30,7 +30,13 @@ export interface ModuleManifest {
    * このモジュールが使う環境変数・秘密値。構成プログラムが app/env.ts にまとめる（すべて optional で宣言され、
    * 値が無いときの振る舞いはモジュールが決める）。本番の値は `void secret put` で入れる
    */
-  env?: { key: string; help: string; secret: boolean }[];
+  env?: {
+    key: string;
+    help: string;
+    secret: boolean;
+    /** セットアップウィザードで入力を求めるか（求めた値はディスクに書かず、公開後に secret として入れる） */
+    wizard?: { label: string; help?: string; required: boolean };
+  }[];
   /**
    * void.config.ts に足す設定（例：メールの送信元 email.from）。構成プログラムがトップレベルのキー単位で合成する
    */

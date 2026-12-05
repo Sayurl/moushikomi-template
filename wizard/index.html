@@ -99,6 +99,7 @@
       <section data-panel="inputs" hidden>
         <h2>内容を入力してください</h2>
         <form id="inputs-form" novalidate></form>
+        <div id="extras"></div>
         <details>
           <summary>詳しい設定</summary>
           <div class="field">
@@ -134,11 +135,30 @@
           Cloudflare のログイン画面が開かないときは、こちらを開いてください。<br />
           <a class="linkbutton" id="login-link" target="_blank" rel="noreferrer">Cloudflare にログインする</a>
         </div>
+        <div class="box" id="input-box" hidden>
+          <p>処理が確認を求めているようです。下の「処理の記録」の最後を見て、選んでください。</p>
+          <div class="actions">
+            <button data-key="up">↑ 上へ</button>
+            <button data-key="down">↓ 下へ</button>
+            <button class="primary" data-key="enter">決定</button>
+          </div>
+          <div class="field" style="margin-top: 12px">
+            <label for="input-text">文字で答える場合</label>
+            <input type="text" id="input-text" autocomplete="off" />
+            <button id="input-send" style="margin-top: 8px">送る</button>
+          </div>
+        </div>
         <div class="box ok" id="done-box" hidden>
           公開できました。<br />
-          申込フォーム：<a id="app-link" target="_blank" rel="noreferrer"></a><br />
-          申込の一覧：<a id="admin-link" target="_blank" rel="noreferrer"></a>
-          <p class="help">※ 申込の一覧はまだ誰でも開けます。一覧を守る設定は次の段階で追加します。</p>
+          申込フォーム：<a id="app-link" target="_blank" rel="noreferrer"></a>
+        </div>
+        <div class="box warn" id="admin-box" hidden>
+          <strong>申込の一覧（管理画面）を開くためのリンクです。必ず保存してください。</strong><br />
+          <a id="admin-link" target="_blank" rel="noreferrer"></a><br />
+          <button id="admin-copy" style="margin-top: 8px">リンクをコピーする</button>
+          <p class="help">このリンクは、この画面を閉じると二度と表示されません。パスワード管理アプリかブックマークに保存し、他の人には教えないでください。一度開いた端末では、30日間リンクなしで開けます。</p>
+          <p class="help">リンクをなくした・他の人に知られた場合は、下のボタンで新しいリンクを作れます（古いリンクと、ログイン中の端末はすべて使えなくなります）。</p>
+          <button id="admin-regenerate">管理画面のリンクを作り直す</button>
         </div>
         <div class="box warn" id="fail-box" hidden>公開がうまくいきませんでした。下の記録をそのままサポートに送ってください。</div>
         <details id="log-details">

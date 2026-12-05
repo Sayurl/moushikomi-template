@@ -10,7 +10,7 @@
 // - Cloudflare の認証情報はこのサーバーを通らない（Void の CLI がブラウザでログインし、自分で保持する）
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,6 +30,62 @@ mkdirSync(WORKSPACES, { recursive: true });
 /** @type {{ workerName: string, state: string, lines: string[], loginUrl?: string, appUrl?: string, listeners: Set<Function>, child?: any } | null} */
 let job = null;
 
+/**
+ * ウィザードで入力された秘密値（Turnstile の鍵など）。公開が終わったら `void secret put` で入れる。
+ * ディスクには書かず、このプロセスのメモリにだけ持つ（ウィザードを閉じたら入力し直し）
+ * @type {Map<string, Record<string, string>>}
+ */
+const pendingSecrets = new Map();
+
+const WORKER_NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** ワークスペースのパス。名前は必ずここで検査する（パスの外に出る名前を通さない） */
+function workspaceDir(workerName) {
+  if (typeof workerName !== "string" || !WORKER_NAME.test(workerName)) throw new Error("公開アドレスの名前が正しくありません");
+  return join(WORKSPACES, workerName);
+}
+
+function workspaceApp(workerName) {
+  return join(workspaceDir(workerName), "app");
+}
+
+/** void の CLI を非対話で実行する（標準入力に値を渡せる）。出力は返すが、秘密値は出力に含まれない */
+function runVoidCli(workerName, args, stdinValue) {
+  return new Promise((resolvePromise) => {
+    const child = spawn(process.execPath, [VOID_CLI, ...args], {
+      cwd: workspaceApp(workerName),
+      env: { ...process.env, FORCE_COLOR: "0", NO_COLOR: "1" },
+    });
+    let out = "";
+    child.stdout.on("data", (c) => (out += c));
+    child.stderr.on("data", (c) => (out += c));
+    child.on("close", (code) => resolvePromise({ ok: code === 0, output: out.replace(ANSI, "") }));
+    child.stdin.end(stdinValue ?? "");
+  });
+}
+
+function newAdminKey() {
+  return randomBytes(32).toString("base64url");
+}
+
+function readInstance(workerName) {
+  const file = join(workspaceDir(workerName), "instance.json");
+  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+}
+
+function writeInstance(workerName, patch) {
+  const file = join(workspaceDir(workerName), "instance.json");
+  writeFileSync(file, `${JSON.stringify({ ...readInstance(workerName), ...patch }, null, 2)}\n`);
+}
+
+/** 管理画面の合鍵を作り直して secret に入れ、管理画面のリンクを返す（合鍵はどこにも保存しない） */
+async function issueAdminLink(workerName, appUrl) {
+  const key = newAdminKey();
+  const put = await runVoidCli(workerName, ["secret", "put", "ADMIN_KEY"], key);
+  if (!put.ok) return { ok: false, output: put.output };
+  return { ok: true, url: `${appUrl}/admin?key=${key}` };
+}
+
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\r/g;
 const URL_RE = /https:\/\/[^\s"'<>)\]]+/g;
 
@@ -44,7 +100,7 @@ function classifyUrl(url) {
 }
 
 function startDeploy(workerName) {
-  const appDir = join(WORKSPACES, workerName, "app");
+  const appDir = workspaceApp(workerName);
   if (!existsSync(appDir)) throw new Error("先に構成を組み立ててください");
   // Void のブラウザログインは対話端末を要求するので、疑似端末（script コマンド）越しに起動する
   const cmd = [process.execPath, VOID_CLI, "deploy", "--platform", "cloudflare"];
@@ -56,6 +112,7 @@ function startDeploy(workerName) {
         : [cmd[0], cmd.slice(1)];
   const child = spawn(file, args, { cwd: appDir, env: { ...process.env, FORCE_COLOR: "0", NO_COLOR: "1" } });
   job = { workerName, state: "running", lines: [], listeners: job?.listeners ?? new Set(), child };
+  // 状態の変化（admin リンクなど）はこの公開の購読者にだけ流す。合鍵入りのリンクは履歴に残さない
   let buffer = "";
   const onData = (chunk) => {
     buffer += String(chunk).replace(ANSI, "");
@@ -81,9 +138,33 @@ function startDeploy(workerName) {
   };
   child.stdout.on("data", onData);
   child.stderr.on("data", onData);
-  child.on("close", (code) => {
+  child.on("close", async (code) => {
     if (buffer.trim()) onData("\n");
-    job.state = code === 0 ? "succeeded" : "failed";
+    if (code === 0 && job.appUrl) {
+      writeInstance(workerName, { deployedUrl: job.appUrl });
+      // ウィザードで入力された秘密値を入れる
+      for (const [key, value] of Object.entries(pendingSecrets.get(workerName) ?? {})) {
+        const put = await runVoidCli(workerName, ["secret", "put", key], value);
+        const line = put.ok ? `✓ ${key} を設定しました` : `✗ ${key} の設定に失敗しました`;
+        job.lines.push(line);
+        emit({ type: "line", line });
+        if (!put.ok) {
+          for (const l of put.output.split("\n").filter(Boolean)) emit({ type: "line", line: l });
+          code = 1;
+        }
+      }
+      if (code === 0) {
+        pendingSecrets.delete(workerName);
+        const admin = await issueAdminLink(workerName, job.appUrl);
+        if (admin.ok) emit({ type: "admin", url: admin.url });
+        else {
+          emit({ type: "line", line: "✗ 管理画面の合鍵の設定に失敗しました" });
+          for (const l of admin.output.split("\n").filter(Boolean)) emit({ type: "line", line: l });
+          code = 1;
+        }
+      }
+    }
+    job.state = code === 0 && job.appUrl ? "succeeded" : "failed";
     emit({ type: "done", state: job.state, appUrl: job.appUrl ?? null });
   });
 }
@@ -135,11 +216,17 @@ const server = createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/api/catalog") {
       const catalog = await loadCatalog();
+      const view = (m) => ({
+        id: m.id,
+        label: m.label,
+        description: m.description,
+        required: Boolean(m.required),
+        inputs: m.inputs,
+        secrets: (m.env ?? []).filter((e) => e.wizard).map((e) => ({ key: e.key, secret: e.secret, ...e.wizard })),
+      });
       return send(res, 200, {
-        presets: catalog.presets.map((p) => ({
-          ...p,
-          modules: resolveModules(catalog, p.id).map((m) => ({ id: m.id, label: m.label, description: m.description, inputs: m.inputs })),
-        })),
+        presets: catalog.presets.map((p) => ({ ...p, modules: resolveModules(catalog, p.id).map(view) })),
+        modules: catalog.manifests.map(view),
         suggestedWorkerName: suggestWorkerName(),
       });
     }
@@ -148,15 +235,32 @@ const server = createServer(async (req, res) => {
       if (job?.state === "running") return send(res, 409, { error: "公開の処理中です" });
       const body = await readJson(req);
       const workerName = String(body.workerName ?? "");
+      const extraModules = Array.isArray(body.extraModules) ? body.extraModules.map(String) : [];
       const log = [];
       try {
+        // 秘密値の検証（入力を求めるものだけ。値はメモリにだけ持つ）
+        const catalog = await loadCatalog();
+        const enabled = resolveModules(catalog, String(body.presetId ?? ""), extraModules);
+        const secrets = {};
+        const fieldErrors = {};
+        for (const m of enabled) {
+          for (const e of (m.env ?? []).filter((x) => x.wizard)) {
+            const v = String(body.secrets?.[e.key] ?? "").trim();
+            if (!v && e.wizard.required) fieldErrors[e.key] = `${e.wizard.label}を入力してください`;
+            if (v.length > 1024) fieldErrors[e.key] = `${e.wizard.label}が長すぎます`;
+            if (v) secrets[e.key] = v;
+          }
+        }
+        if (Object.keys(fieldErrors).length > 0) return send(res, 400, { ok: false, error: "入力に誤りがあります", fieldErrors, log: "" });
         const result = await compose({
-          outDir: join(WORKSPACES, workerName),
+          outDir: workspaceDir(workerName),
           presetId: String(body.presetId ?? ""),
+          extraModules,
           inputs: body.inputs ?? {},
           workerName,
           log: (s) => log.push(s),
         });
+        pendingSecrets.set(workerName, secrets);
         return send(res, 200, { ok: true, log: log.join(""), modules: result.instance.modules });
       } catch (e) {
         return send(res, 400, { ok: false, error: e.message, fieldErrors: e.fieldErrors ?? null, log: log.join("") });
@@ -172,6 +276,26 @@ const server = createServer(async (req, res) => {
         return send(res, 400, { error: e.message });
       }
       return send(res, 202, { ok: true });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/deploy/input") {
+      if (job?.state !== "running") return send(res, 409, { error: "公開の処理は動いていません" });
+      const body = await readJson(req);
+      const keys = { up: "\x1b[A", down: "\x1b[B", enter: "\r", space: " " };
+      const data = typeof body.key === "string" && keys[body.key] ? keys[body.key] : typeof body.text === "string" ? `${body.text.slice(0, 200)}\r` : null;
+      if (data === null) return send(res, 400, { error: "bad input" });
+      job.child.stdin.write(data);
+      return send(res, 200, { ok: true });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/admin-link") {
+      if (job?.state === "running") return send(res, 409, { error: "公開の処理中です" });
+      const body = await readJson(req);
+      const workerName = String(body.workerName ?? "");
+      const appUrl = readInstance(workerName)?.deployedUrl;
+      if (!appUrl) return send(res, 400, { error: "まだ公開されていません" });
+      const admin = await issueAdminLink(workerName, appUrl);
+      return admin.ok ? send(res, 200, { ok: true, url: admin.url }) : send(res, 500, { error: "管理画面の合鍵の設定に失敗しました", log: admin.output });
     }
 
     if (req.method === "GET" && url.pathname === "/api/deploy/events") {

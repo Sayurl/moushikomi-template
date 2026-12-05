@@ -2,7 +2,16 @@
 const TOKEN = document.querySelector('meta[name="wizard-token"]').content;
 const $ = (id) => document.getElementById(id);
 
-const state = { catalog: null, presetId: null, inputs: {}, workerName: "" };
+const state = {
+  catalog: null,
+  presetId: null,
+  /** プリセットに足す機能（モジュール id） */
+  extraModules: new Set(),
+  inputs: {},
+  /** 秘密値。画面のメモリにだけ持ち、準備のときにサーバーへ渡す（サーバーもディスクに書かない） */
+  secrets: {},
+  workerName: "",
+};
 
 async function api(path, body) {
   const res = await fetch(path, {
@@ -34,7 +43,14 @@ function el(tag, attrs = {}, ...children) {
 }
 
 const preset = () => state.catalog.presets.find((p) => p.id === state.presetId);
-const allInputs = () => preset().modules.flatMap((m) => m.inputs);
+/** プリセットに含まれず、追加できる機能 */
+const optionalModules = () => {
+  const inPreset = new Set(preset().modules.map((m) => m.id));
+  return state.catalog.modules.filter((m) => !m.required && !inPreset.has(m.id));
+};
+const enabledModules = () => [...preset().modules, ...optionalModules().filter((m) => state.extraModules.has(m.id))];
+const allInputs = () => enabledModules().flatMap((m) => m.inputs);
+const allSecrets = () => enabledModules().flatMap((m) => m.secrets);
 
 // datetime-local（この PC の時刻）⇔ UTC の 'YYYY-MM-DD HH:MM:SS'
 function localToUtc(value) {
@@ -45,11 +61,10 @@ function localToUtc(value) {
 function displayInput(input, value) {
   if (!value) return "（なし）";
   if (input.type === "datetime") return new Date(`${value.replace(" ", "T")}Z`).toLocaleString("ja-JP");
-  if (input.type === "number") return `${value}`;
   return value;
 }
 
-// 1. プリセット
+// 1. やりたいこと
 function renderPresets() {
   const box = $("presets");
   box.replaceChildren(
@@ -64,52 +79,103 @@ function renderPresets() {
       ),
     ),
   );
-  box.addEventListener("change", (e) => {
+  box.onchange = (e) => {
     state.presetId = e.target.value;
-  });
+    state.extraModules.clear();
+  };
 }
 
 // 2. 入力
-function renderInputs(fieldErrors = {}) {
-  const form = $("inputs-form");
-  form.replaceChildren(
-    ...allInputs().map((input) => {
-      const id = `in-${input.key}`;
-      const type = input.type === "datetime" ? "datetime-local" : input.type === "number" ? "number" : "text";
-      const field = el("input", {
-        id,
-        type,
-        name: input.key,
-        required: input.required,
-        min: input.type === "number" ? "1" : undefined,
-        inputmode: input.type === "number" ? "numeric" : undefined,
-      });
-      const saved = state.inputs[input.key];
-      if (saved !== undefined) field.value = saved;
-      else if (input.defaultValue && input.type === "text") field.value = "";
-      return el(
-        "div",
-        { class: "field" },
-        el("label", { for: id }, input.label, input.required ? el("span", { class: "required", text: "必須" }) : ""),
-        field,
-        input.help ? el("p", { class: "help", text: input.help }) : "",
-        el("p", { class: "error", text: fieldErrors[input.key] ?? "" }),
-      );
-    }),
+function inputField(input, error) {
+  const id = `in-${input.key}`;
+  const type = input.type === "datetime" ? "datetime-local" : input.type === "number" ? "number" : "text";
+  const field = el("input", {
+    id,
+    type,
+    name: input.key,
+    required: input.required,
+    min: input.type === "number" ? "1" : undefined,
+    inputmode: input.type === "number" ? "numeric" : undefined,
+  });
+  if (state.inputs[input.key] !== undefined) field.value = state.inputs[input.key];
+  return el(
+    "div",
+    { class: "field" },
+    el("label", { for: id }, input.label, input.required ? el("span", { class: "required", text: "必須" }) : ""),
+    field,
+    input.help ? el("p", { class: "help", text: input.help }) : "",
+    el("p", { class: "error", text: error ?? "" }),
   );
+}
+
+function secretField(secret, error) {
+  const id = `sec-${secret.key}`;
+  const field = el("input", {
+    id,
+    type: secret.secret ? "password" : "text",
+    autocomplete: "off",
+    spellcheck: "false",
+    required: secret.required,
+  });
+  if (state.secrets[secret.key]) field.value = state.secrets[secret.key];
+  return el(
+    "div",
+    { class: "field" },
+    el("label", { for: id }, secret.label, secret.required ? el("span", { class: "required", text: "必須" }) : ""),
+    field,
+    secret.help ? el("p", { class: "help", text: secret.help }) : "",
+    el("p", { class: "error", text: error ?? "" }),
+  );
+}
+
+function renderInputs(fieldErrors = {}) {
+  $("inputs-form").replaceChildren(
+    ...allInputs().map((i) => inputField(i, fieldErrors[i.key])),
+    ...allSecrets().map((s) => secretField(s, fieldErrors[s.key])),
+  );
+  const options = optionalModules();
+  const extras = $("extras");
+  extras.replaceChildren();
+  if (options.length > 0) {
+    extras.append(
+      el("h2", { text: "追加できる機能" }),
+      ...options.map((m) =>
+        el(
+          "label",
+          { class: "preset" },
+          el("input", { type: "checkbox", value: m.id, checked: state.extraModules.has(m.id) }),
+          el("strong", { text: m.label }),
+          el("p", { class: "help", text: m.description }),
+        ),
+      ),
+    );
+    extras.onchange = (e) => {
+      collectInputs();
+      if (e.target.checked) state.extraModules.add(e.target.value);
+      else state.extraModules.delete(e.target.value);
+      renderInputs();
+    };
+  }
   $("worker-name").value = state.workerName;
 }
 
 function collectInputs() {
-  const raw = {};
   const errors = {};
   for (const input of allInputs()) {
-    const value = $(`in-${input.key}`).value.trim();
-    raw[input.key] = value;
+    const node = $(`in-${input.key}`);
+    if (!node) continue;
+    const value = node.value.trim();
+    state.inputs[input.key] = value;
     if (input.required && !value) errors[input.key] = `${input.label}を入力してください`;
     if (input.type === "number" && value && !/^[1-9]\d*$/.test(value)) errors[input.key] = `${input.label}は1以上の整数で入力してください`;
   }
-  state.inputs = raw;
+  for (const secret of allSecrets()) {
+    const node = $(`sec-${secret.key}`);
+    if (!node) continue;
+    const value = node.value.trim();
+    state.secrets[secret.key] = value;
+    if (secret.required && !value) errors[secret.key] = `${secret.label}を入力してください`;
+  }
   state.workerName = $("worker-name").value.trim();
   const nameOk = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(state.workerName);
   $("worker-name-error").textContent = nameOk ? "" : "英小文字・数字・ハイフンで入力してください";
@@ -126,26 +192,57 @@ function apiInputs() {
   return out;
 }
 
+function apiSecrets() {
+  const out = {};
+  for (const s of allSecrets()) if (state.secrets[s.key]) out[s.key] = state.secrets[s.key];
+  return out;
+}
+
 // 3. 確認
 function renderSummary() {
-  const dl = $("summary");
   const inputs = apiInputs();
-  dl.replaceChildren(
+  $("summary").replaceChildren(
     el("dt", { text: "使い方" }),
     el("dd", { text: preset().label }),
     el("dt", { text: "含まれる機能" }),
-    el("dd", { text: preset().modules.map((m) => m.label).join("、") }),
+    el("dd", { text: enabledModules().map((m) => m.label).join("、") }),
     ...allInputs().flatMap((i) => [el("dt", { text: i.label }), el("dd", { text: displayInput(i, inputs[i.key]) })]),
+    ...allSecrets().flatMap((s) => [el("dt", { text: s.label }), el("dd", { text: state.secrets[s.key] ? "入力済み" : "（なし）" })]),
     el("dt", { text: "公開アドレスの名前" }),
     el("dd", { text: state.workerName }),
   );
 }
 
 // 4. 公開
+let lastLineAt = 0;
+let deploying = false;
+
 function appendLog(line) {
   const log = $("log");
   log.textContent += `${line}\n`;
   log.scrollTop = log.scrollHeight;
+  lastLineAt = Date.now();
+  $("input-box").hidden = true;
+}
+
+// 出力が止まったまま処理が続いていたら、確認を求められている可能性がある
+setInterval(() => {
+  if (deploying && lastLineAt && Date.now() - lastLineAt > 5000) {
+    $("input-box").hidden = false;
+    $("log-details").open = true;
+  }
+}, 1000);
+
+async function sendInput(payload) {
+  await api("/api/deploy/input", payload);
+  lastLineAt = Date.now();
+  $("input-box").hidden = true;
+}
+
+function showAdminLink(url) {
+  $("admin-link").href = url;
+  $("admin-link").textContent = url;
+  $("admin-box").hidden = false;
 }
 
 function watchDeploy() {
@@ -160,11 +257,12 @@ function watchDeploy() {
     if (ev.type === "app") {
       $("app-link").href = ev.url;
       $("app-link").textContent = ev.url;
-      $("admin-link").href = `${ev.url}/admin`;
-      $("admin-link").textContent = `${ev.url}/admin`;
     }
+    if (ev.type === "admin") showAdminLink(ev.url);
     if (ev.type === "done") {
       source.close();
+      deploying = false;
+      $("input-box").hidden = true;
       $("deploy").disabled = false;
       $("deploy").textContent = "もう一度公開する";
       $("login-box").hidden = true;
@@ -208,7 +306,13 @@ async function main() {
     const button = $("compose");
     button.disabled = true;
     button.textContent = "準備しています…";
-    const { data: result } = await api("/api/compose", { presetId: state.presetId, inputs: apiInputs(), workerName: state.workerName });
+    const { data: result } = await api("/api/compose", {
+      presetId: state.presetId,
+      extraModules: [...state.extraModules],
+      inputs: apiInputs(),
+      secrets: apiSecrets(),
+      workerName: state.workerName,
+    });
     button.disabled = false;
     button.textContent = "準備する";
     if (!result.ok) {
@@ -225,8 +329,7 @@ async function main() {
   $("deploy").onclick = async () => {
     $("deploy").disabled = true;
     $("deploy").textContent = "公開しています…";
-    $("done-box").hidden = true;
-    $("fail-box").hidden = true;
+    for (const id of ["done-box", "fail-box", "admin-box"]) $(id).hidden = true;
     const { status, data: result } = await api("/api/deploy", { workerName: state.workerName });
     if (status !== 202) {
       $("deploy").disabled = false;
@@ -235,7 +338,20 @@ async function main() {
       $("fail-box").hidden = false;
       return;
     }
+    deploying = true;
+    lastLineAt = Date.now();
     watchDeploy();
+  };
+  for (const b of document.querySelectorAll("#input-box [data-key]")) b.onclick = () => sendInput({ key: b.dataset.key });
+  $("input-send").onclick = () => {
+    sendInput({ text: $("input-text").value });
+    $("input-text").value = "";
+  };
+  $("admin-copy").onclick = () => navigator.clipboard.writeText($("admin-link").href);
+  $("admin-regenerate").onclick = async () => {
+    const { status, data: result } = await api("/api/admin-link", { workerName: state.workerName });
+    if (status === 200) showAdminLink(result.url);
+    else appendLog(result.error ?? "作り直せませんでした");
   };
 }
 
