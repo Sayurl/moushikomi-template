@@ -1,15 +1,17 @@
-import { and, db, desc, eq, isNull, sql } from "void/db";
-import { applications, campaigns, mailSettings } from "../core/schema";
+import { and, db, desc, eq, isNull } from "void/db";
+import { applications, campaigns, mailSettings, payments } from "../core/schema";
 import type { ServerModule } from "../server-types";
-import { MAIL_PROVIDERS, sendMail, type MailProviderId } from "../../mail";
+import { sendMail, type MailProviderId } from "../../mail";
 import { publishedFields } from "../../form/revisions";
 import {
   createReceiptSnapshot,
   hashReceiptToken,
   newReceiptToken,
   receiptNumberForId,
+  receiptMailProvider,
   type ReceiptLine,
   type ReceiptSnapshot,
+  validatePaidPayment,
 } from "../../receipt";
 import { manifest } from "./manifest";
 import { receiptAccessTokens, receipts, receiptSettings } from "./schema";
@@ -27,18 +29,21 @@ async function sendDocumentLink(
   origin: string | undefined,
 ): Promise<void> {
   if (!origin) return;
-  const [application] = await db.select({ email: applications.email, campaignId: applications.campaignId, receiptCode: applications.receiptCode })
+  const [application] = await db.select({
+    email: applications.email, campaignId: applications.campaignId,
+    receiptCode: applications.receiptCode,
+  })
     .from(applications).where(eq(applications.id, applicationId));
   if (!application) return;
-  const [campaign] = await db.select({ name: campaigns.name }).from(campaigns).where(eq(campaigns.id, application.campaignId));
+  const [campaign] = await db.select({ name: campaigns.name }).from(campaigns)
+    .where(eq(campaigns.id, application.campaignId));
   const [settings] = await db.select({
     replyTo: mailSettings.replyTo,
     provider: mailSettings.provider,
     mailFrom: mailSettings.mailFrom,
   }).from(mailSettings).where(eq(mailSettings.campaignId, application.campaignId));
-  const provider = (MAIL_PROVIDERS as string[]).includes(settings?.provider ?? "")
-    ? settings?.provider as MailProviderId
-    : "cloudflare";
+  const providerId = receiptMailProvider(settings?.provider);
+  const provider = providerId === "none" ? "none" : providerId as MailProviderId;
   const title = issued.snapshot.documentType === "receipt" ? "領収書" : "請求書";
   await sendMail({
     to: application.email,
@@ -49,7 +54,6 @@ async function sendDocumentLink(
       "",
       `書類番号：${issued.receiptNumber}`,
       `公開リンク：${origin.replace(/\/$/, "")}/receipt/${issued.token}`,
-      `保存期限：${issued.snapshot.retentionUntil}`,
     ].join("\n"),
     ...(settings?.replyTo ? { replyTo: settings.replyTo } : {}),
   }, {
@@ -62,20 +66,19 @@ async function sendDocumentLink(
 interface PaymentRow {
   status: string;
   amount: number;
+  paidAmount: number | null;
+  paidAt: string | null;
 }
 
 async function paymentFor(applicationId: number): Promise<PaymentRow | null> {
-  // payments は決済モジュールの表。領収書単体（請求書のみ）も構成できるよう、無い場合は null にする。
-  try {
-    const rows = await db.all<PaymentRow>(sql`
-      select status, amount from payments
-      where application_id = ${applicationId}
-      order by id desc limit 1
-    `);
-    return rows[0] ?? null;
-  } catch {
-    return null;
-  }
+  const [payment] = await db.select({
+    status: payments.status,
+    amount: payments.amount,
+    paidAmount: payments.paidAmount,
+    paidAt: payments.paidAt,
+  }).from(payments).where(eq(payments.applicationId, applicationId))
+    .orderBy(desc(payments.id)).limit(1);
+  return payment ?? null;
 }
 
 function recipientName(payload: Record<string, string>, fields: Awaited<ReturnType<typeof publishedFields>>): string {
@@ -89,22 +92,27 @@ function recipientName(payload: Record<string, string>, fields: Awaited<ReturnTy
 async function snapshotFor(applicationId: number, documentType: "receipt" | "invoice"): Promise<ReceiptSnapshot> {
   const [application] = await db.select().from(applications).where(eq(applications.id, applicationId));
   if (!application) throw new Error("RECEIPT_APPLICATION_NOT_FOUND");
-  const [settings] = await db.select().from(receiptSettings).where(eq(receiptSettings.campaignId, application.campaignId));
+  const [settings] = await db.select().from(receiptSettings)
+    .where(eq(receiptSettings.campaignId, application.campaignId));
   if (!settings) throw new Error("RECEIPT_SETTINGS_NOT_FOUND");
 
   const payment = await paymentFor(applicationId);
-  if (documentType === "receipt" && payment?.status !== "paid") {
-    throw new Error("RECEIPT_PAYMENT_REQUIRED");
+  const [campaign] = await db.select({ priceYen: campaigns.priceYen }).from(campaigns)
+    .where(eq(campaigns.id, application.campaignId));
+  const amountYen = payment?.amount ?? campaign?.priceYen;
+  if (amountYen === undefined || amountYen === null) {
+    throw new Error("RECEIPT_AMOUNT_NOT_CONFIGURED");
   }
-  if (payment && payment.amount !== settings.amountYen) {
-    throw new Error("RECEIPT_PAYMENT_AMOUNT_MISMATCH");
+  if (documentType === "receipt") {
+    const paymentCheck = validatePaidPayment(payment);
+    if (!paymentCheck.ok) throw new Error(paymentCheck.error);
   }
 
   const payload = (application.payload ?? {}) as Record<string, string>;
   const fields = await publishedFields();
   const line: ReceiptLine = {
     description: settings.itemName,
-    amountYen: settings.amountYen,
+    amountYen,
     taxRate: settings.taxRate === 8 ? 8 : 10,
     quantity: 1,
   };
@@ -115,7 +123,7 @@ async function snapshotFor(applicationId: number, documentType: "receipt" | "inv
     issuerAddress: settings.issuerAddress ?? undefined,
     registrationNumber: settings.registrationNumber,
     registrationDate: settings.registrationDate,
-    transactionDate: application.createdAt,
+    transactionDate: documentType === "receipt" ? payment!.paidAt! : application.createdAt,
     lines: [line],
     simplifiedInvoice: settings.simplifiedInvoice === 1,
   });
@@ -127,7 +135,9 @@ export async function issueDocument(
   documentType: "receipt" | "invoice",
   relatedReceiptNumber: string | null = null,
 ): Promise<IssuedReceipt> {
+  const issuedAt = new Date().toISOString();
   const snapshot = await snapshotFor(applicationId, documentType);
+  snapshot.issuedAt = issuedAt;
   const [application] = await db.select({
     campaignId: applications.campaignId,
     receiptCode: applications.receiptCode,
@@ -192,7 +202,10 @@ export async function regenerateReceiptToken(receiptId: number): Promise<{ recei
 export async function receiptByToken(token: string) {
   const [access] = await db.select({ receiptId: receiptAccessTokens.receiptId })
     .from(receiptAccessTokens)
-    .where(and(eq(receiptAccessTokens.tokenHash, await hashReceiptToken(token)), isNull(receiptAccessTokens.revokedAt)));
+    .where(and(
+      eq(receiptAccessTokens.tokenHash, await hashReceiptToken(token)),
+      isNull(receiptAccessTokens.revokedAt),
+    ));
   if (!access) return null;
   const [receipt] = await db.select().from(receipts).where(eq(receipts.id, access.receiptId));
   return receipt ?? null;
@@ -239,6 +252,7 @@ const receipt: ServerModule = {
               taxSummaries: latest.taxSummaries,
               qualified: latest.qualified === 1,
               retentionUntil: latest.retentionUntil,
+              issuedAt: latest.issuedAt,
             },
           }, origin);
         }
@@ -258,7 +272,10 @@ const receipt: ServerModule = {
     }
   },
   async describe() {
-    return ["領収書・請求書を発行できます。発行済みの写しは申込データと分けて7年間保存します。"];
+    return [
+      "領収書・請求書を発行できます。発行済みの写しは申込データと分けて",
+      "法令上必要な期間保存します。",
+    ];
   },
 };
 

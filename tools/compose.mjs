@@ -23,7 +23,7 @@ const WORKER_NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const DATETIME_UTC = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 
 /** テンプレートの app/ からワークスペースへ写すもの（ワークスペース固有の状態は写さない） */
-const COPY_ENTRIES = ["pages", "src", "public", "routes", "middleware", "vite.config.ts", "tsconfig.json"];
+const COPY_ENTRIES = ["pages", "src", "public", "routes", "middleware", "auth.ts", "vite.config.ts", "tsconfig.json"];
 
 export function checkNodeVersion() {
   const [major, minor] = process.versions.node.split(".").map(Number);
@@ -86,6 +86,23 @@ export function validateInputs(manifests, raw, { useDefaults = false } = {}) {
       if (input.type === "number" && !/^[1-9]\d{0,6}$/.test(v)) errors[input.key] = `${input.label}は1以上の整数で入力してください`;
       if (input.type === "datetime" && !DATETIME_UTC.test(v)) errors[input.key] = `${input.label}の形式が正しくありません`;
       values[input.key] = v;
+    }
+  }
+  for (const m of manifests) {
+    for (const key of m.requiresInputs ?? []) {
+      if (!String(values[key] ?? "").trim()) {
+        errors[key] = key === "priceYen"
+          ? "代金（円）を入力してください（カード決済／銀行振込に必要です）"
+          : `${key}を入力してください`;
+      }
+    }
+    for (const conflict of m.conflictsWith ?? []) {
+      if (manifests.some((enabled) => enabled.id === conflict)) {
+        const pair = [m.id, conflict].sort().join(":");
+        errors[`conflict:${pair}`] = pair === "bank-transfer:stripe"
+          ? "カード決済と銀行振込は、今は同時に使えません"
+          : `${m.label}と${conflict}は同時に使えません`;
+      }
     }
   }
   return { values, errors };
@@ -156,6 +173,24 @@ import type { ClientModule } from "./modules/client-types";
 
 export const clientModules: ClientModule[] = [${withClient.map((m) => ident(m.id)).join(", ")}];
 `;
+}
+
+function cronSource(manifest) {
+  if (manifest.cron === "reminder") {
+    return `// このファイルは構成プログラム（tools/compose.mjs）が生成する。手で編集しない。\nimport handler from "../src/modules/reminder/cron";\n\nexport const cron = "0 0 * * *";\nexport default handler;\n`;
+  }
+  throw new Error(`定期実行ジョブの生成方法がありません：${manifest.id}`);
+}
+
+function writeCronSources(appDir, manifests) {
+  const cronManifests = manifests.filter((m) => m.cron);
+  const dir = join(appDir, "crons");
+  rmSync(dir, { recursive: true, force: true });
+  if (cronManifests.length === 0) return;
+  mkdirSync(dir, { recursive: true });
+  for (const manifest of cronManifests) {
+    writeFileSync(join(dir, `${manifest.cron}.ts`), cronSource(manifest));
+  }
 }
 
 function envSource(manifests) {
@@ -284,6 +319,7 @@ export async function compose({
 
   // 2. 構成を書く
   mkdirSync(join(appDir, "db"), { recursive: true });
+  writeCronSources(appDir, manifests);
   writeFileSync(join(appDir, "src/composition.generated.ts"), compositionSource(presetId, manifests));
   writeFileSync(join(appDir, "src/composition.client.generated.ts"), clientCompositionSource(appDir, manifests));
   writeFileSync(join(appDir, "env.ts"), envSource(manifests));

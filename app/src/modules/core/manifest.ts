@@ -15,6 +15,8 @@ export const manifest: ModuleManifest = {
       help: "フォームの見出しになります（例：12月の収穫体験 申込）",
       defaultValue: "申込受付",
     },
+    { key: "priceYen", label: "代金（円）", type: "number", required: false,
+      help: "お支払いが要る申込のときだけ。税込み" },
   ],
   env: [
     { key: "ADMIN_KEY", help: "管理画面の合鍵（Cloudflare Access を使わない場合）。32文字以上のランダムな文字列", secret: true },
@@ -23,8 +25,9 @@ export const manifest: ModuleManifest = {
   ],
   seed: (inputs, quote) => [
     // statusFlow は利用者の入力ではなく、構成プログラムがプリセットから入れる
-    `INSERT INTO campaigns (id, name, status, status_flow) `
-      + `VALUES ('default', ${quote(inputs.campaignName)}, 'open', ${quote(inputs.statusFlow || null)});`,
+    `INSERT INTO campaigns (id, name, status, status_flow, price_yen) `
+      + `VALUES ('default', ${quote(inputs.campaignName)}, 'open', ${quote(inputs.statusFlow || null)}, `
+      + `${inputs.priceYen ? quote(Number(inputs.priceYen)) : "NULL"});`,
     ...(inputs.formFields ? [
       `INSERT INTO form_revisions (campaign_id, status, fields, content_hash, published_at) `
         + `VALUES ('default', 'published', ${quote(inputs.formFields)}, 'preset', datetime('now'));`,

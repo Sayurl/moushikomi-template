@@ -4,7 +4,7 @@ import { toJst } from "../../src/admin/csv";
 import type { FormField } from "../../src/form/fields";
 import { DEFAULT_FLOWS, selectableStatuses, STATUS_LABEL, type Status } from "../../src/status/flow";
 import type { Props } from "./index.server";
-import { enabledModuleIds } from "../../src/composition.client.generated";
+import AdminSignOut from "./AdminSignOut";
 import "../style.css";
 
 const FLOW_CHOICES = [
@@ -14,7 +14,8 @@ const FLOW_CHOICES = [
 ] as const;
 
 /** 管理画面：申込一覧。1申込 = 1行。狭い画面では行がカード状に縦積みになる */
-export default function AdminListPage({ campaign, notes, applications, fields, statusFlow }: Props) {
+export default function AdminListPage({ campaign, notes, applications, fields, statusFlow,
+  enabledModuleIds, actor }: Props) {
   const payloadFields = fields.filter((field: FormField) => field.type !== "email");
   const currentKeys = new Set(payloadFields.map(field => field.key));
   const rowPayloadKeys = applications.flatMap(application => {
@@ -37,6 +38,14 @@ export default function AdminListPage({ campaign, notes, applications, fields, s
     <main className="page page-wide">
       <h1>申込一覧</h1>
       <p className="lead">
+        {actor.kind === "user"
+          ? `${actor.name} でログイン中`
+          : actor.kind === "key"
+            ? "合鍵で開いています"
+            : "Cloudflare Access で開いています"}
+      </p>
+      {actor.kind === "user" && <AdminSignOut />}
+      <p className="lead">
         {campaign ? `${campaign.name}・${campaign.status === "open" ? "受付中" : "締切"}・` : ""}
         {applications.length} 件
       </p>
@@ -48,18 +57,33 @@ export default function AdminListPage({ campaign, notes, applications, fields, s
         </ul>
       )}
       <p>
-        <a className="button-link" href="/admin/form">フォームの項目を編集</a>{" "}
-        {enabledModuleIds.includes("shipping") && (
+        {actor.capabilities.includes("forms.manage") && (
+          <a className="button-link" href="/admin/form">フォームの項目を編集</a>
+        )}{" "}
+        {enabledModuleIds.includes("shipping") && actor.capabilities.includes("shipping.manage") && (
           <a className="button-link" href="/admin/shipping">配送</a>
         )}{" "}
-        {enabledModuleIds.includes("receipt") && (
+        {enabledModuleIds.includes("receipt")
+          && actor.capabilities.includes("payments.view")
+          && actor.capabilities.includes("applications.updateStatus") && (
           <a className="button-link" href="/admin/receipts">領収書・請求書</a>
         )}{" "}
-        <a className="button-link" href="/admin/export" download>
-          CSV で書き出す
-        </a>
+        {enabledModuleIds.includes("bank-transfer") &&
+          actor.capabilities.includes("payments.view") && actor.capabilities.includes("applications.updateStatus") && (
+          <a className="button-link" href="/admin/bank">銀行振込の入金確認</a>
+        )}{" "}
+        {actor.capabilities.includes("applications.export") && (
+          <a className="button-link" href="/admin/export" download>CSV で書き出す</a>
+        )}{" "}
+        {actor.capabilities.includes("users.manage") && (
+          <a className="button-link" href="/admin/users">内部ユーザー</a>
+        )}{" "}
+        {actor.capabilities.includes("users.manage") && (
+          <a className="button-link" href="/admin/permission-sets">権限セット</a>
+        )}{" "}
+        {actor.kind === "user" && <a className="button-link" href="/admin/account/2fa">2段階認証</a>}
       </p>
-      <FlowSelect flow={statusFlow} />
+      {actor.capabilities.includes("settings.manage") && <FlowSelect flow={statusFlow} />}
       {applications.length === 0 ? (
         <p className="notice">まだ申込はありません。</p>
       ) : (
@@ -83,7 +107,9 @@ export default function AdminListPage({ campaign, notes, applications, fields, s
                 <td data-label="受付番号">{a.receiptCode}</td>
                 <td data-label="受付日時">{toJst(a.createdAt)}</td>
                 <td data-label="状態">
-                  <StatusSelect id={a.id} status={a.status} flow={statusFlow} />
+                  {actor.capabilities.includes("applications.updateStatus")
+                    ? <StatusSelect id={a.id} status={a.status} flow={statusFlow} />
+                    : STATUS_LABEL[a.status as Status] ?? a.status}
                 </td>
                 <td data-label="メールアドレス">{a.email}</td>
                 {columns.map((f) => (

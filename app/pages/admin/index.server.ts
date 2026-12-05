@@ -7,11 +7,15 @@ import { describeCampaign } from "../../src/accept";
 import { CAMPAIGN_ID, publishedFields } from "../../src/form/revisions";
 import { campaignFlow, changeStatus } from "../../src/status/change";
 import { DEFAULT_FLOWS, STATUSES } from "../../src/status/flow";
+import { modules } from "../../src/composition.generated";
+import { isDenied, requireCapability } from "../../src/staff/authorize";
 
 // 認証（Cloudflare Access）は前段に付ける前提。現状は無認証で一覧を返す。
 export type Props = InferProps<typeof loader>;
 
 export const loader = defineHandler(async (c) => {
+  const actor = await requireCapability(c, "applications.view");
+  if (isDenied(actor)) return actor;
   c.header("Cache-Control", "private, no-store");
   const [campaign] = await db.select().from(campaigns).where(eq(campaigns.id, CAMPAIGN_ID));
   const rows = await db
@@ -25,6 +29,8 @@ export const loader = defineHandler(async (c) => {
     applications: rows,
     fields: await publishedFields(),
     statusFlow: await campaignFlow(CAMPAIGN_ID),
+    enabledModuleIds: modules.map(module => module.manifest.id),
+    actor: { kind: actor.kind, name: actor.kind === "user" ? actor.name : null, capabilities: actor.capabilities },
   };
 });
 
@@ -33,7 +39,7 @@ export const head = defineHead(() => ({
   meta: [{ name: "robots", content: "noindex, nofollow" }],
 }));
 
-/** 申込の状態を変える（流れの中のどれへでも。キャンセルはいつでも）と、状態の流れを選ぶ */
+/** 申込の状態と状態の流れを変更する操作 */
 export const actions = {
   status: defineHandler.withValidator({
     body: z.object({
@@ -41,6 +47,8 @@ export const actions = {
       status: z.enum(STATUSES),
     }),
   })(async (c, { body }) => {
+    const actor = await requireCapability(c, "applications.updateStatus");
+    if (isDenied(actor)) return actor;
     c.header("Cache-Control", "private, no-store");
     const result = await changeStatus(CAMPAIGN_ID, body.id, body.status, "admin", {
       origin: new URL(c.req.url).origin,
@@ -51,6 +59,8 @@ export const actions = {
   flow: defineHandler.withValidator({
     body: z.object({ flow: z.enum(["application", "paid_application", "sales"]) }),
   })(async (c, { body }) => {
+    const actor = await requireCapability(c, "settings.manage");
+    if (isDenied(actor)) return actor;
     c.header("Cache-Control", "private, no-store");
     await db
       .update(campaigns)

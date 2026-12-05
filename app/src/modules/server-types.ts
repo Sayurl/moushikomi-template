@@ -42,10 +42,13 @@ export interface ServerModule {
   afterAccept?: (application: AcceptedApplication) => Promise<void>;
   /** 受付成立後に利用者を案内する URL。null なら通常の完了画面を使う */
   paymentRedirect?: (application: AcceptedApplication, request: { origin: string }) => Promise<string | null>;
+  applicantNotice?: (campaignId: string, receiptCode: string) => Promise<string[]>;
   /**
    * 申込の状態が変わった後の処理（例：発送済で発送通知）。失敗しても状態の変更は取り消さない
    */
-  onStatusChange?: (change: { campaignId: string; applicationId: number; from: string; to: string; origin?: string }) => Promise<void>;
+  onStatusChange?: (change: {
+    campaignId: string; applicationId: number; from: string; to: string; origin?: string;
+  }) => Promise<void>;
   /** フォームと管理画面に出す補足（「定員 30 名（残り 12 名）」など） */
   describe?: (campaignId: string) => Promise<string[]>;
   /** フォームのクライアント部品に渡す公開設定（秘密を含めないこと） */

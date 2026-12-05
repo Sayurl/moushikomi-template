@@ -1,5 +1,7 @@
 import { defineMiddleware } from "void";
 import { env } from "void/env";
+import { CAPABILITIES } from "../src/staff/capabilities";
+import { resolveActor, type Actor } from "../src/staff/authorize";
 import {
   constantTimeEqual,
   createSessionValue,
@@ -25,7 +27,12 @@ function forbidden(kind: "key" | "access" | "unconfigured"): Response {
   });
 }
 
-async function continueAdmin(c: Parameters<Parameters<typeof defineMiddleware>[0]>[0], next: () => Promise<void>): Promise<Response> {
+async function continueAdmin(
+  c: Parameters<Parameters<typeof defineMiddleware>[0]>[0],
+  next: () => Promise<void>,
+  actor: Actor,
+): Promise<Response> {
+  c.set("actor", actor);
   await next();
   c.res.headers.set("Cache-Control", "private, no-store");
   c.res.headers.set("X-Robots-Tag", "noindex");
@@ -35,6 +42,10 @@ async function continueAdmin(c: Parameters<Parameters<typeof defineMiddleware>[0
 export default defineMiddleware(async (c, next) => {
   const path = new URL(c.req.url).pathname;
   if (!isAdminPath(path)) return next();
+  if (path === "/admin/login") return continuePublic(c, next);
+
+  const sessionActor = await resolveActor(c);
+  if (sessionActor?.kind === "user") return continueAdmin(c, next, sessionActor);
 
   const protection = selectAdminProtection({
     teamDomain: env.ACCESS_TEAM_DOMAIN,
@@ -45,8 +56,10 @@ export default defineMiddleware(async (c, next) => {
 
   if (protection.mode === "access") {
     const token = c.req.header("Cf-Access-Jwt-Assertion");
-    if (!token || !(await verifyAccessJwt(token, protection.teamDomain, protection.audience))) return forbidden("access");
-    return continueAdmin(c, next);
+    if (!token || !(await verifyAccessJwt(token, protection.teamDomain, protection.audience))) {
+      return forbidden("access");
+    }
+    return continueAdmin(c, next, { kind: "access", capabilities: CAPABILITIES });
   }
 
   if (protection.mode === "invalid-key") return forbidden("unconfigured");
@@ -71,24 +84,37 @@ export default defineMiddleware(async (c, next) => {
       return new Response(null, { status: 303, headers });
     }
 
-    // セットアップウィザード（プログラム）からの呼び出しは Authorization: Bearer <合鍵>。URL に鍵を載せない
+    // セットアップウィザードからの呼び出しは Authorization: Bearer <合鍵>。
+    // URL に鍵を載せない。
     const authorization = c.req.header("Authorization") ?? "";
     if (authorization.startsWith("Bearer ")) {
       if (!constantTimeEqual(authorization.slice(7), adminKey)) return forbidden("key");
-      return continueAdmin(c, next);
+      return continueAdmin(c, next, { kind: "key", capabilities: CAPABILITIES });
     }
 
     const cookie = readCookie(c.req.header("Cookie") ?? null);
     if (!(await verifySessionValue(adminKey, cookie))) return forbidden("key");
-    return continueAdmin(c, next);
+    return continueAdmin(c, next, { kind: "key", capabilities: CAPABILITIES });
   }
 
   if (protection.mode === "development-bypass") {
     if (!warnedAboutMissingProtection) {
-      console.warn("管理画面の保護が設定されていません。開発環境では保護を省略します。");
+      console.warn(
+        "管理画面の保護が設定されていません。内部ユーザーでログインしてください。",
+      );
       warnedAboutMissingProtection = true;
     }
-    return continueAdmin(c, next);
+    return forbidden("unconfigured");
   }
   return forbidden("unconfigured");
 });
+
+async function continuePublic(
+  c: Parameters<Parameters<typeof defineMiddleware>[0]>[0],
+  next: () => Promise<void>,
+): Promise<Response> {
+  await next();
+  c.res.headers.set("Cache-Control", "private, no-store");
+  c.res.headers.set("X-Robots-Tag", "noindex");
+  return c.res;
+}

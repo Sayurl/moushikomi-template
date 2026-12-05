@@ -1,4 +1,4 @@
-/** 受付番号：読み間違えにくい文字（Crockford Base32）で 8 文字、4-4 に区切る。例：K7Q2-M9XD */
+/** 受付番号：読み間違えにくい文字（Crockford Base32）で8文字、4-4に区切る。 */
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 export const RECEIPT_CODE_PATTERN = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
@@ -26,6 +26,27 @@ export interface TaxSummary {
   taxAmountYen: number;
 }
 
+export type ReceiptMailProvider = "cloudflare" | "resend" | "none";
+
+export function receiptMailProvider(value: string | null | undefined): ReceiptMailProvider {
+  if (value === "cloudflare" || value === "resend") return value;
+  return "none";
+}
+
+export function validatePaidPayment(payment: {
+  status: string;
+  amount: number;
+  paidAmount: number | null;
+  paidAt: string | null;
+} | null): { ok: true } | { ok: false; error: string } {
+  if (!payment || payment.status !== "paid") return { ok: false, error: "RECEIPT_PAYMENT_REQUIRED" };
+  if (payment.paidAmount !== payment.amount) {
+    return { ok: false, error: "RECEIPT_PAYMENT_AMOUNT_MISMATCH" };
+  }
+  if (!payment.paidAt) return { ok: false, error: "RECEIPT_PAYMENT_DATE_MISSING" };
+  return { ok: true };
+}
+
 export interface ReceiptSnapshotInput {
   documentType: "receipt" | "invoice";
   recipientName: string;
@@ -36,6 +57,7 @@ export interface ReceiptSnapshotInput {
   transactionDate: string;
   lines: ReceiptLine[];
   simplifiedInvoice?: boolean;
+  issuedAt?: string;
 }
 
 export interface ReceiptSnapshot extends ReceiptSnapshotInput {
@@ -43,6 +65,7 @@ export interface ReceiptSnapshot extends ReceiptSnapshotInput {
   taxSummaries: TaxSummary[];
   qualified: boolean;
   retentionUntil: string;
+  issuedAt: string;
 }
 
 /** 税率ごとに税込合計を集めてから、書類ごとに一度だけ切り捨てる。 */
@@ -73,27 +96,32 @@ export function normalizeRegistrationNumber(value: string | null | undefined): s
   return normalized;
 }
 
-function dateOnly(value: string): string {
-  const match = /^(\d{4}-\d{2}-\d{2})/.exec(value);
-  if (!match) throw new Error("RECEIPT_INVALID_DATE");
-  return match[1];
-}
-
-function addYears(value: string, years: number): string {
-  const date = new Date(`${dateOnly(value)}T00:00:00Z`);
-  date.setUTCFullYear(date.getUTCFullYear() + years);
-  return date.toISOString().slice(0, 10);
+export function japanDate(value: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const normalized = /Z$|[+-]\d{2}:?\d{2}$/.test(value)
+    ? value
+    : `${value.replace(" ", "T")}Z`;
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) throw new Error("RECEIPT_INVALID_DATE");
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(date);
+  const year = parts.find((part) => part.type === "year")?.value;
+  const month = parts.find((part) => part.type === "month")?.value;
+  const day = parts.find((part) => part.type === "day")?.value;
+  if (!year || !month || !day) throw new Error("RECEIPT_INVALID_DATE");
+  return `${year}-${month}-${day}`;
 }
 
 export function receiptNumberForId(id: number, issuedAt: string): string {
   if (!Number.isSafeInteger(id) || id <= 0) throw new Error("RECEIPT_INVALID_ID");
-  return `R-${dateOnly(issuedAt).slice(0, 4)}-${String(id).padStart(6, "0")}`;
+  return `R-${japanDate(issuedAt).slice(0, 4)}-${String(id).padStart(6, "0")}`;
 }
 
 export function createReceiptSnapshot(input: ReceiptSnapshotInput): ReceiptSnapshot {
   const registrationNumber = normalizeRegistrationNumber(input.registrationNumber);
-  const registrationDate = input.registrationDate ? dateOnly(input.registrationDate) : null;
-  const transactionDate = dateOnly(input.transactionDate);
+  const registrationDate = input.registrationDate ? japanDate(input.registrationDate) : null;
+  const transactionDate = japanDate(input.transactionDate);
   const qualified = Boolean(
     registrationNumber
       && registrationDate
@@ -104,14 +132,15 @@ export function createReceiptSnapshot(input: ReceiptSnapshotInput): ReceiptSnaps
   return {
     ...input,
     lines,
+    transactionDate,
     registrationNumber: qualified ? registrationNumber : null,
     registrationDate,
     qualified,
     amountYen: lines.reduce((sum, line) => sum + line.amountYen, 0),
     taxSummaries,
-    // 課税期間末を設定として持たないため、申込日から8年残して7年を下回らない。
-    // 店舗の課税期間に合わせた期限管理は、運用確認後に短縮できる拡張点とする。
-    retentionUntil: addYears(transactionDate, 8),
+    // 取引年の12月31日から9年後。課税期間末・申告期限を跨いでも7年を下回らない。
+    retentionUntil: `${Number(transactionDate.slice(0, 4)) + 9}-12-31`,
+    issuedAt: input.issuedAt ?? new Date().toISOString(),
   };
 }
 
@@ -128,9 +157,10 @@ export async function hashReceiptToken(token: string): Promise<string> {
   return [...digest].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export function receiptDocumentTitle(snapshot: Pick<ReceiptSnapshot, "documentType" | "qualified" | "simplifiedInvoice">): string {
-  if (!snapshot.qualified) return snapshot.documentType === "receipt" ? "領収書" : "請求書";
-  return snapshot.simplifiedInvoice ? "適格簡易請求書" : "適格請求書";
+export function receiptDocumentTitle(
+  snapshot: Pick<ReceiptSnapshot, "documentType" | "qualified" | "simplifiedInvoice">,
+): string {
+  return snapshot.documentType === "receipt" ? "領収書" : "請求書";
 }
 
 function escapeHtml(value: string): string {
@@ -141,9 +171,50 @@ function escapeHtml(value: string): string {
 
 export function renderReceiptHtml(snapshot: ReceiptSnapshot, receiptNumber: string): string {
   const title = receiptDocumentTitle(snapshot);
-  const rows = snapshot.lines.map(line => `<tr><td>${escapeHtml(line.description)}</td><td>${line.taxRate}%</td><td class="amount">${line.amountYen.toLocaleString("ja-JP")}円</td></tr>`).join("");
-  const taxes = snapshot.taxSummaries.map(summary => `<tr><th>${summary.taxRate}%対象</th><td>${summary.taxableAmountYen.toLocaleString("ja-JP")}円</td><td>消費税 ${summary.taxAmountYen.toLocaleString("ja-JP")}円</td></tr>`).join("");
-  const recipient = snapshot.simplifiedInvoice ? "" : `<p class="recipient">宛名：${escapeHtml(snapshot.recipientName)}</p>`;
-  const registration = snapshot.qualified ? `<p>登録番号：${escapeHtml(snapshot.registrationNumber ?? "")}</p>` : "";
-  return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} ${escapeHtml(receiptNumber)}</title><style>body{font-family:system-ui,-apple-system,"Hiragino Sans",sans-serif;color:#17171c;margin:0;padding:32px;line-height:1.6}.document{max-width:760px;margin:auto}.number{text-align:right;color:#555}.recipient{font-size:1.2rem;margin:32px 0}table{border-collapse:collapse;width:100%;margin:24px 0}th,td{border-bottom:1px solid #ccc;padding:10px;text-align:left}.amount{text-align:right}.total{font-size:1.35rem;text-align:right;font-weight:700}@media print{body{padding:0}}</style></head><body><main class="document"><h1>${escapeHtml(title)}</h1><p class="number">書類番号：${escapeHtml(receiptNumber)}<br>発行日：${escapeHtml(snapshot.transactionDate)}</p>${recipient}<p>発行者：${escapeHtml(snapshot.issuerName)}</p>${snapshot.issuerAddress ? `<p>住所：${escapeHtml(snapshot.issuerAddress)}</p>` : ""}${registration}<table><thead><tr><th>内容</th><th>税率</th><th class="amount">金額（税込）</th></tr></thead><tbody>${rows}</tbody></table><table>${taxes}</table><p class="total">合計：${snapshot.amountYen.toLocaleString("ja-JP")}円</p><p>この書類は電子データとして交付された写しです。発行済みの書類は変更・削除せず保存しています。</p></main></body></html>`;
+  const rows = snapshot.lines.map((line) => {
+    const reduced = line.taxRate === 8 ? " ※軽減税率対象" : "";
+    return `<tr><td>${escapeHtml(line.description)}${reduced}</td><td>${line.taxRate}%</td>`
+      + `<td class="amount">${line.amountYen.toLocaleString("ja-JP")}円</td></tr>`;
+  }).join("");
+  const taxes = snapshot.taxSummaries.map((summary) => {
+    return `<tr><th>${summary.taxRate}%対象</th>`
+      + `<td>${summary.taxableAmountYen.toLocaleString("ja-JP")}円</td>`
+      + `<td>消費税 ${summary.taxAmountYen.toLocaleString("ja-JP")}円</td></tr>`;
+  }).join("");
+  const recipient = snapshot.simplifiedInvoice
+    ? ""
+    : `<p class="recipient">宛名：${escapeHtml(snapshot.recipientName)}</p>`;
+  const registration = snapshot.qualified
+    ? `<p>登録番号：${escapeHtml(snapshot.registrationNumber ?? "")}</p>`
+    : "";
+  const reducedNote = snapshot.lines.some((line) => line.taxRate === 8)
+    ? "<p>※軽減税率対象の明細には「※軽減税率対象」と表示しています。</p>" : "";
+  const style = [
+    "body{font-family:system-ui,-apple-system,\"Hiragino Sans\",sans-serif;color:#17171c;",
+    "margin:0;padding:32px;line-height:1.6}.document{max-width:760px;margin:auto}",
+    ".number{text-align:right;color:#555}.recipient{font-size:1.2rem;margin:32px 0}",
+    "table{border-collapse:collapse;width:100%;margin:24px 0}",
+    "th,td{border-bottom:1px solid #ccc;padding:10px;text-align:left}",
+    ".amount{text-align:right}.total{font-size:1.35rem;text-align:right;font-weight:700}",
+    "@media print{body{padding:0}}",
+  ].join("");
+  return [
+    "<!doctype html><html lang=\"ja\"><head><meta charset=\"utf-8\">",
+    "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">",
+    `<title>${escapeHtml(title)} ${escapeHtml(receiptNumber)}</title><style>${style}</style>`,
+    `</head><body><main class=\"document\"><h1>${escapeHtml(title)}</h1>`,
+    `<p class=\"number\">書類番号：${escapeHtml(receiptNumber)}<br>`,
+    `お取引日：${escapeHtml(snapshot.transactionDate)}<br>`,
+    `発行日：${escapeHtml(japanDate(snapshot.issuedAt))}</p>`,
+    recipient,
+    `<p>発行者：${escapeHtml(snapshot.issuerName)}</p>`,
+    snapshot.issuerAddress ? `<p>住所：${escapeHtml(snapshot.issuerAddress)}</p>` : "",
+    registration,
+    `<table><thead><tr><th>内容</th><th>税率</th><th class=\"amount\">金額（税込）</th></tr></thead>`,
+    `<tbody>${rows}</tbody></table><table>${taxes}</table>`,
+    `<p class=\"total\">合計：${snapshot.amountYen.toLocaleString("ja-JP")}円</p>`,
+    reducedNote,
+    "<p>この書類は電子データとして交付された写しです。",
+    "発行済みの書類は変更・削除せず保存しています。</p></main></body></html>",
+  ].join("");
 }

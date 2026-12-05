@@ -3,7 +3,7 @@ import { receiptByToken } from "../../src/modules/receipt";
 import { receiptEnabled } from "../../src/modules/receipt/enabled";
 import { renderReceiptHtml } from "../../src/receipt";
 
-/** 申込者向けの公開ページ。URL に生トークンを含めるが、DB にはハッシュだけ保存する。 */
+/** 申込者向けの公開ページ。URLは生トークン、DBにはハッシュだけを保存する。 */
 export const GET = defineHandler(async (c) => {
   if (!receiptEnabled()) return new Response("Not found", { status: 404 });
   const token = c.req.param("token");
@@ -26,5 +26,6 @@ export const GET = defineHandler(async (c) => {
     taxSummaries: receipt.taxSummaries,
     qualified: receipt.qualified === 1,
     retentionUntil: receipt.retentionUntil,
+    issuedAt: receipt.issuedAt,
   }, receipt.receiptNumber));
 });

@@ -11,13 +11,13 @@ export const receiptSettings = sqliteTable("receipt_settings", {
   registrationDate: text("registration_date"),
   simplifiedInvoice: integer("simplified_invoice").notNull().default(0),
   itemName: text("item_name").notNull(),
-  amountYen: integer("amount_yen").notNull(),
   taxRate: integer("tax_rate").notNull().default(10),
 });
 
 /**
  * 交付した書類の写し。applications への外部キーは意図的に持たない。
- * 申込データを削除しても、宛名・金額・内容・税額・登録番号を7年残すため。
+ * 申込データを削除しても、宛名・金額・内容・税額・登録番号を保存期限まで
+ * 残すため。
  */
 export const receipts = sqliteTable("receipts", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -42,7 +42,7 @@ export const receipts = sqliteTable("receipts", {
   retentionUntil: text("retention_until").notNull(),
 });
 
-/** 生のトークンは保存しない。再発行・漏えい対応のため、古い行は revoked_at を持つ。 */
+/** 生のトークンは保存しない。再発行・漏えい対応のため古い行を失効できる。 */
 export const receiptAccessTokens = sqliteTable("receipt_access_tokens", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   receiptId: integer("receipt_id").notNull(),

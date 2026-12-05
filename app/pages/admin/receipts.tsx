@@ -23,10 +23,16 @@ export default function ReceiptAdminPage({ applications, receipts }: Props) {
   return <main className="page page-wide receipt-admin-page">
     <p><a href="/admin">申込一覧へ戻る</a></p>
     <h1>領収書・請求書</h1>
-    <p className="lead">発行時点の内容を写しとして保存します。領収書は入金済みの申込だけ発行できます。</p>
+    <p className="lead">
+      発行時点の内容を写しとして保存します。
+      領収書は入金済みの申込だけ発行できます。
+    </p>
     <section>
       <h2>新しく発行</h2>
-      <form action="/admin/receipts/action" onSubmit={event => { event.preventDefault(); void submit(event.currentTarget); }}>
+      <form action="/admin/receipts/action" onSubmit={event => {
+        event.preventDefault();
+        void submit(event.currentTarget);
+      }}>
         <label>申込
           <select name="applicationId" required defaultValue="">
             <option value="" disabled>選択してください</option>
@@ -36,19 +42,29 @@ export default function ReceiptAdminPage({ applications, receipts }: Props) {
           </select>
         </label>
         <div className="button-row">
-          <button name="operation" value="invoice" type="submit" disabled={busy || applications.length === 0}>請求書を発行</button>
-          <button name="operation" value="receipt" type="submit" disabled={busy || applications.length === 0}>領収書を発行</button>
+          <button name="operation" value="invoice" type="submit"
+            disabled={busy || applications.length === 0}>請求書を発行</button>
+          <button name="operation" value="receipt" type="submit"
+            disabled={busy || applications.length === 0}>領収書を発行</button>
         </div>
       </form>
       {result?.error && <p className="field-error" role="alert">{result.error}</p>}
-      {result?.url && <p className="notice" role="status">{result.receiptNumber}（保存期限 {result.retentionUntil}）<br /><a href={result.url}>{result.url}</a></p>}
+      {result?.url && <p className="notice" role="status">
+        {result.receiptNumber}（保存期限 {result.retentionUntil}）<br />
+        <a href={result.url}>{result.url}</a>
+      </p>}
     </section>
     <section>
       <h2>発行済みの写し</h2>
       {receipts.length === 0 ? <p className="notice">まだ発行済みの書類はありません。</p> : <ul>
         {receipts.map(receipt => <li key={receipt.id}>
-          {receipt.receiptNumber}（{receipt.documentType === "receipt" ? "領収書" : "請求書"}・{receipt.receiptCode}・保存期限 {receipt.retentionUntil}）
-          <form className="inline-form" action="/admin/receipts/action" onSubmit={event => { event.preventDefault(); void submit(event.currentTarget); }}>
+          {receipt.receiptNumber}（
+            {receipt.documentType === "receipt" ? "領収書" : "請求書"}・
+            {receipt.receiptCode}・保存期限 {receipt.retentionUntil}）
+          <form className="inline-form" action="/admin/receipts/action" onSubmit={event => {
+            event.preventDefault();
+            void submit(event.currentTarget);
+          }}>
             <input type="hidden" name="operation" value="regenerate" />
             <input type="hidden" name="receiptId" value={receipt.id} />
             <button type="submit" disabled={busy}>公開リンクを作り直す</button>

@@ -1,5 +1,6 @@
 import { and, db, eq } from "void/db";
 import { applications, shipments } from "../../../src/modules/core/schema";
+import { isDenied, requireCapability } from "../../../src/staff/authorize";
 import { defineHandler } from "void";
 import { decodeCarrierFile } from "../../../src/modules/shipping/encoding";
 import { parseJapanPostIssued, parseSagawaIssued, parseYamatoB2Issued } from "../../../src/modules/shipping/carriers";
@@ -11,6 +12,8 @@ import { CAMPAIGN_ID } from "../../../src/form/revisions";
 import { shippingEnabled } from "../../../src/modules/shipping/enabled";
 
 export const POST = defineHandler(async context => {
+  const actor = await requireCapability(context, "shipping.manage");
+  if (isDenied(actor)) return actor;
   if (!shippingEnabled()) return new Response("Not found", { status: 404 });
   const form = await context.req.formData();
   const carrier = String(form.get("carrier") ?? "");

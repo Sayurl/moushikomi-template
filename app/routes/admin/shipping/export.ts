@@ -6,12 +6,15 @@ import type { ShipmentRecord } from "../../../src/modules/shipping/carriers/type
 import { encodeShiftJis } from "../../../src/modules/shipping/encoding";
 import { validateFields, type FieldRole, type FormField } from "../../../src/form/fields";
 import { publishedFields, CAMPAIGN_ID } from "../../../src/form/revisions";
+import { isDenied, requireCapability } from "../../../src/staff/authorize";
 import { defineHandler } from "void";
 import { shippingEnabled } from "../../../src/modules/shipping/enabled";
 import { campaignFlow } from "../../../src/status/change";
 import { shippableStatuses } from "../../../src/modules/shipping/eligibility";
 
 export const POST = defineHandler(async context => {
+  const actor = await requireCapability(context, "shipping.manage");
+  if (isDenied(actor)) return actor;
   if (!shippingEnabled()) return new Response("Not found", { status: 404 });
   const form = await context.req.formData();
   const ids = form.getAll("applicationId").map(Number).filter(id => Number.isInteger(id) && id > 0);

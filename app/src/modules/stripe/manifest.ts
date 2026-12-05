@@ -11,9 +11,10 @@ export const manifest: ModuleManifest = {
   description: "申込のあと、Stripe の決済ページでお支払いいただきます" +
     "（カード情報はこのサービスを通りません）。",
   statusFlow: ["received", "awaiting_payment", "paid", "accepted"],
+  requiresInputs: ["priceYen"],
+  conflictsWith: ["bank-transfer"],
   inputs: [
     { key: "productName", label: "品名", type: "text", required: true },
-    { key: "amountYen", label: "金額（円）", type: "number", required: true },
   ],
   env: [
     {
@@ -38,7 +39,7 @@ export const manifest: ModuleManifest = {
     },
   ],
   seed: (inputs, quote) => [
-    `INSERT INTO stripe_settings (campaign_id, product_name, amount_yen, currency) ` +
-      `VALUES ('default', ${quote(inputs.productName)}, ${quote(Number(inputs.amountYen))}, 'jpy');`,
+    `INSERT INTO stripe_settings (campaign_id, product_name, currency) ` +
+      `VALUES ('default', ${quote(inputs.productName)}, 'jpy');`,
   ],
 };
