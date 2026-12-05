@@ -38,6 +38,8 @@ export interface ServerModule {
    * ここでの失敗は受付を取り消さない（記録して続行する）
    */
   afterAccept?: (application: AcceptedApplication) => Promise<void>;
+  /** 受付成立後に利用者を案内する URL。null なら通常の完了画面を使う */
+  paymentRedirect?: (application: AcceptedApplication, request: { origin: string }) => Promise<string | null>;
   /**
    * 申込の状態が変わった後の処理（例：発送済で発送通知）。失敗しても状態の変更は取り消さない
    */

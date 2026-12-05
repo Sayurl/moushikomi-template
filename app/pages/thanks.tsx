@@ -1,7 +1,7 @@
 import type { Props } from "./thanks.server";
 import "./style.css";
 
-export default function ThanksPage({ receiptCode }: Props) {
+export default function ThanksPage({ receiptCode, paymentMessage }: Props) {
   return (
     <main className="page">
       <h1>送信が完了しました</h1>
@@ -10,6 +10,7 @@ export default function ThanksPage({ receiptCode }: Props) {
         <div className="receipt">
           <p>受付番号</p>
           <p className="receipt-code">{receiptCode}</p>
+          {paymentMessage && <p>{paymentMessage}</p>}
           <p className="help">お問い合わせの際は、この番号をお知らせください。この画面を保存しておくと安心です。</p>
         </div>
       )}
