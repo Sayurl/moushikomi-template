@@ -246,3 +246,12 @@ h1 {
   text-decoration: none;
   font-weight: 600;
 }
+
+.status-cell select {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+}

@@ -1,3 +1,5 @@
+import { action } from "@void/react";
+import { useState } from "react";
 import { toJst } from "../../src/admin/csv";
 import { formFields } from "../../src/form-definition";
 import type { Props } from "./index.server";
@@ -50,7 +52,9 @@ export default function AdminListPage({ campaign, notes, applications }: Props) 
               <tr key={a.id}>
                 <td data-label="受付番号">{a.receiptCode}</td>
                 <td data-label="受付日時">{toJst(a.createdAt)}</td>
-                <td data-label="状態">{STATUS_LABEL[a.status]}</td>
+                <td data-label="状態">
+                  <StatusSelect id={a.id} status={a.status} />
+                </td>
                 <td data-label="メールアドレス">{a.email}</td>
                 {payloadFields.map((f) => (
                   <td data-label={f.label} key={f.name} className="cell-text">
@@ -63,5 +67,33 @@ export default function AdminListPage({ campaign, notes, applications }: Props) 
         </table>
       )}
     </main>
+  );
+}
+
+function StatusSelect({ id, status }: { id: number; status: keyof typeof STATUS_LABEL }) {
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className="status-cell">
+      <select
+        aria-label="申込の状態"
+        value={status}
+        disabled={saving}
+        onChange={async (e) => {
+          setSaving(true);
+          setFailed(false);
+          const result = await action("/admin?status", { data: { id, status: e.target.value as keyof typeof STATUS_LABEL } }).catch(() => ({ ok: false }));
+          setSaving(false);
+          if (!result.ok) setFailed(true);
+        }}
+      >
+        {Object.entries(STATUS_LABEL).map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </select>
+      {failed && <span className="field-error">保存できませんでした</span>}
+    </span>
   );
 }
