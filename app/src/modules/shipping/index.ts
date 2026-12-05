@@ -53,6 +53,9 @@ const shipping: ServerModule = {
     const [settings] = await db.select().from(shippingSettings).where(eq(shippingSettings.campaignId, fromId));
     if (settings) await db.insert(shippingSettings).values({ ...settings, campaignId: toId });
   },
+  async removeCampaignSettings(campaignId) {
+    await db.delete(shippingSettings).where(eq(shippingSettings.campaignId, campaignId));
+  },
   async onStatusChange({ campaignId, applicationId, to }) {
     if (to === "shipped") await notifyIssuedShipments(campaignId, applicationId);
   },

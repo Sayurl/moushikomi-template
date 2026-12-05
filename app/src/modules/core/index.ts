@@ -20,5 +20,9 @@ const core: ServerModule = {
     const [mail] = await db.select().from(mailSettings).where(eq(mailSettings.campaignId, fromId));
     if (mail) await db.insert(mailSettings).values({ ...mail, campaignId: toId });
   },
+  async removeCampaignSettings(campaignId) {
+    await db.delete(formRevisions).where(eq(formRevisions.campaignId, campaignId));
+    await db.delete(mailSettings).where(eq(mailSettings.campaignId, campaignId));
+  },
 };
 export default core;

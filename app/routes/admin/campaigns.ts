@@ -2,6 +2,7 @@ import { defineHandler } from "void";
 import { db, eq } from "void/db";
 import { campaigns } from "../../src/modules/core/schema";
 import { generatedCampaignId, validCampaignId } from "../../src/campaigns";
+import { campaignPriceEditable } from "../../src/campaign-policy";
 import { modules } from "../../src/composition.generated";
 import { isDenied, requireCapability } from "../../src/staff/authorize";
 
@@ -18,6 +19,9 @@ export const POST = defineHandler(async context => {
   const operation = String(form.get("operation") ?? "create");
   if (operation === "update") {
     const id = String(form.get("id") ?? "");
+    if (selectedId !== undefined && selectedId !== id) {
+      return context.text("キャンペーンの指定が一致しません。", 409);
+    }
     const name = String(form.get("name") ?? "").trim();
     const status = String(form.get("status") ?? "");
     if (!validCampaignId(id) || !name || name.length > 100 || !["open", "closed"].includes(status)) {
@@ -28,6 +32,9 @@ export const POST = defineHandler(async context => {
     };
     const price = form.get("priceYen");
     if (price !== null) {
+      if (!campaignPriceEditable(modules.map(module => module.manifest.id))) {
+        return context.text("この構成では代金を変更できません。", 400);
+      }
       const amount = Number(price);
       if (!Number.isSafeInteger(amount) || amount < 1 || amount > 100000000) {
         return context.text("代金を確認してください。", 400);
@@ -50,12 +57,22 @@ export const POST = defineHandler(async context => {
   if (!validCampaignId(id)) return context.text("URL ID が正しくありません。", 400);
   const [duplicate] = await db.select({ id: campaigns.id }).from(campaigns).where(eq(campaigns.id, id));
   if (duplicate) return context.text("この URL ID はすでに使われています。", 409);
+  let inserted = false;
   try {
     await db.insert(campaigns).values({
       id, name, status: "closed", statusFlow: source.statusFlow, priceYen: source.priceYen,
     });
+    inserted = true;
     for (const module of modules) await module.copyCampaignSettings?.(sourceId, id);
   } catch {
+    if (inserted) {
+      const cleanup = await Promise.allSettled(
+        modules.map(module => module.removeCampaignSettings?.(id)),
+      );
+      if (cleanup.every(result => result.status === "fulfilled")) {
+        await db.delete(campaigns).where(eq(campaigns.id, id));
+      }
+    }
     return context.text("キャンペーンを作成できませんでした。", 500);
   }
   return context.redirect(`/admin?c=${encodeURIComponent(id)}`);

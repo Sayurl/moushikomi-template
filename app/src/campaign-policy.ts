@@ -11,6 +11,10 @@ export function publicCampaignChoice(openCampaigns: { id: string; name: string }
   return { kind: "list" as const, campaigns: openCampaigns };
 }
 
+export function campaignPriceEditable(moduleIds: string[]): boolean {
+  return moduleIds.some(id => id === "stripe" || id === "bank-transfer");
+}
+
 export function publishedRevisionForCopy<T extends CampaignRevision>(rows: T[]): T | null {
   return rows.filter(row => row.status === "published").sort((a, b) => b.id - a.id)[0] ?? null;
 }

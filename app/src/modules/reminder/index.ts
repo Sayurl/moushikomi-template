@@ -13,6 +13,9 @@ const reminder: ServerModule = {
       ...reminderSettingsForCopy(settings), campaignId: toId,
     });
   },
+  async removeCampaignSettings(campaignId) {
+    await db.delete(reminderSettings).where(eq(reminderSettings.campaignId, campaignId));
+  },
 };
 
 export default reminder;

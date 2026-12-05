@@ -221,6 +221,9 @@ const receipt: ServerModule = {
     const [settings] = await db.select().from(receiptSettings).where(eq(receiptSettings.campaignId, fromId));
     if (settings) await db.insert(receiptSettings).values({ ...settings, campaignId: toId });
   },
+  async removeCampaignSettings(campaignId) {
+    await db.delete(receiptSettings).where(eq(receiptSettings.campaignId, campaignId));
+  },
   async afterAccept({ applicationId, origin }) {
     try {
       const issued = await issueInvoice(applicationId);

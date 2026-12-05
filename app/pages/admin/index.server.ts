@@ -54,7 +54,10 @@ export const loader = defineHandler(async (c) => {
 
 export const head = defineHead(() => ({
   title: "申込一覧",
-  meta: [{ name: "robots", content: "noindex, nofollow" }],
+  meta: [
+    { name: "viewport", content: "width=device-width, initial-scale=1" },
+    { name: "robots", content: "noindex, nofollow" },
+  ],
 }));
 
 /** 申込の状態と状態の流れを変更する操作 */

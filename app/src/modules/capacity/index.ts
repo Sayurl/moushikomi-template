@@ -28,6 +28,9 @@ const capacity: ServerModule = {
     const [settings] = await db.select().from(campaignLimits).where(eq(campaignLimits.campaignId, fromId));
     if (settings) await db.insert(campaignLimits).values({ ...settings, campaignId: toId });
   },
+  async removeCampaignSettings(campaignId) {
+    await db.delete(campaignLimits).where(eq(campaignLimits.campaignId, campaignId));
+  },
   acceptGuards: (campaignId) => [
     sql`(select count(*) from applications where campaign_id = ${campaignId})
         < coalesce((select capacity from campaign_limits where campaign_id = ${campaignId}), 9223372036854775807)`,

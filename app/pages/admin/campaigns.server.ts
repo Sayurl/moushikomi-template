@@ -22,5 +22,8 @@ export const loader = defineHandler(async context => {
 
 export const head = defineHead(() => ({
   title: "キャンペーン管理",
-  meta: [{ name: "robots", content: "noindex, nofollow" }],
+  meta: [
+    { name: "viewport", content: "width=device-width, initial-scale=1" },
+    { name: "robots", content: "noindex, nofollow" },
+  ],
 }));

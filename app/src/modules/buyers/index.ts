@@ -23,6 +23,9 @@ const buyers: ServerModule = {
     const [settings] = await db.select().from(buyerSettings).where(eq(buyerSettings.campaignId, fromId));
     if (settings) await db.insert(buyerSettings).values({ ...settings, campaignId: toId });
   },
+  async removeCampaignSettings(campaignId) {
+    await db.delete(buyerSettings).where(eq(buyerSettings.campaignId, campaignId));
+  },
   async verifySubmission({ campaignId, userId }) {
     if (await modeForCampaign(campaignId) === "required" && !userId) {
       return "この申込には会員ログインが必要です。"

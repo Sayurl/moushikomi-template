@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { publicCampaignChoice, publishedRevisionForCopy, reminderSettingsForCopy,
-  validCampaignId } from "../app/src/campaign-policy.ts";
+  campaignPriceEditable, validCampaignId } from "../app/src/campaign-policy.ts";
 
 for (const value of ["abc", "a12", "spring-2026", "a".repeat(32)]) {
   assert.equal(validCampaignId(value), true);
@@ -14,6 +14,10 @@ assert.deepEqual(publicCampaignChoice([{ id: "summer" }]), { kind: "single", id:
 assert.deepEqual(publicCampaignChoice([{ id: "a01" }, { id: "b01" }]), {
   kind: "list", campaigns: [{ id: "a01" }, { id: "b01" }],
 });
+assert.equal(campaignPriceEditable([]), false);
+assert.equal(campaignPriceEditable(["buyers", "capacity"]), false);
+assert.equal(campaignPriceEditable(["bank-transfer"]), true);
+assert.equal(campaignPriceEditable(["stripe"]), true);
 
 const revisions = [
   { id: 1, status: "published", fields: "published-old" },

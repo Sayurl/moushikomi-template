@@ -29,6 +29,8 @@ export interface ServerModule {
   manifest: ModuleManifest;
   /** Copy only campaign-scoped configuration; never copy operational records. */
   copyCampaignSettings?: (fromId: string, toId: string) => Promise<void>;
+  /** Remove only configuration copied to a newly created campaign after a partial copy failure. */
+  removeCampaignSettings?: (campaignId: string) => Promise<void>;
   /**
    * 送信の検証（bot 対策など）。DB に触る前に呼ばれる。断るなら利用者に見せる理由を返す
    */

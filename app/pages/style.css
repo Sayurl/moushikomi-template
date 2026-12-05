@@ -605,6 +605,7 @@ h1 {
 }
 
 .flow-select select {
+  width: 100%;
   font: inherit;
   color: var(--text);
   background: var(--surface);

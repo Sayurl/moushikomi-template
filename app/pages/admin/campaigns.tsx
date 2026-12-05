@@ -24,7 +24,8 @@ export default function CampaignsPage({ campaigns, paymentEnabled, selectedId }:
     <ul>{campaigns.map(campaign => <li key={campaign.id}>
       <h3><a href={`/admin?c=${encodeURIComponent(campaign.id)}`}>{campaign.name}</a></h3>
       <p>{campaign.id} ・{campaign.status === "open" ? "受付中" : "締切"}</p>
-      <form className="campaign-form" method="post" action={`/admin/campaigns${query}`}>
+      <form className="campaign-form" method="post"
+        action={`/admin/campaigns?c=${encodeURIComponent(campaign.id)}`}>
         <input type="hidden" name="operation" value="update" />
         <input type="hidden" name="id" value={campaign.id} />
         <label>名前<input name="name" required maxLength={100} defaultValue={campaign.name} /></label>

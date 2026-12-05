@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { presets } from "../app/src/presets.ts";
 
 const base = process.env.CAMPAIGNS_TEST_URL ?? "http://127.0.0.1:5208";
@@ -12,6 +15,41 @@ if (!adminKey) {
 const headers = { Authorization: `Bearer ${adminKey}` };
 const marker = randomBytes(6).toString("hex");
 const id = `test-${marker}`;
+const d1Directory = join(process.cwd(), ".codex-logs/ws/app/.void/v3/d1/miniflare-D1DatabaseObject");
+const d1Path = process.env.CAMPAIGNS_TEST_D1_PATH ?? join(d1Directory,
+  readdirSync(d1Directory).find(file => file.endsWith(".sqlite") && file !== "metadata.sqlite") ?? "");
+assert.ok(d1Path.endsWith(".sqlite"), "set CAMPAIGNS_TEST_D1_PATH or create the .codex-logs/ws D1 database");
+const sqlite = new DatabaseSync(d1Path);
+sqlite.exec("PRAGMA busy_timeout = 5000");
+const defaultLimit = sqlite.prepare("SELECT capacity, deadline FROM campaign_limits WHERE campaign_id = ?")
+  .get("default");
+const defaultStatus = sqlite.prepare("SELECT status FROM campaigns WHERE id = ?").get("default").status;
+const originalBuyerMode = sqlite.prepare("SELECT mode FROM buyer_settings WHERE campaign_id = ?")
+  .get("default").mode;
+const originalShipping = sqlite.prepare("SELECT sender FROM shipping_settings WHERE campaign_id = ?")
+  .get("default");
+process.on("exit", () => {
+  try {
+    sqlite.prepare("UPDATE campaign_limits SET capacity = ? WHERE campaign_id = ?")
+      .run(defaultLimit.capacity, "default");
+    sqlite.prepare("UPDATE campaigns SET status = ? WHERE id = ?").run(defaultStatus, "default");
+    sqlite.prepare("UPDATE campaign_limits SET capacity = ? WHERE campaign_id = ?")
+      .run(defaultLimit.capacity, id);
+    sqlite.prepare("UPDATE campaigns SET status = 'closed' WHERE id = ?").run(id);
+    sqlite.prepare("UPDATE buyer_settings SET mode = ? WHERE campaign_id = ?")
+      .run(originalBuyerMode, "default");
+    sqlite.prepare("UPDATE shipping_settings SET sender = ? WHERE campaign_id = ?")
+      .run(originalShipping.sender, "default");
+    sqlite.close();
+  } catch { /* The test can fail before all temporary rows exist. */ }
+});
+sqlite.prepare("UPDATE campaign_limits SET capacity = 1000000 WHERE campaign_id = ?").run("default");
+const operationalTables = ["applications", "payments", "shipments", "receipts",
+  "receipt_access_tokens", "application_events", "mail_log", "bank_import_rows",
+  "reminder_log", "buyer_applications"];
+const operationalCounts = () => Object.fromEntries(operationalTables.map(table => [table,
+  sqlite.prepare(`SELECT count(*) AS count FROM ${table}`).get().count]));
+const copiedRecordsBefore = operationalCounts();
 const initialPage = await (await fetch(new URL("/", base))).text();
 const defaultName = initialPage.match(/<h1[^>]*>([^<]*)<\/h1>/)?.[1];
 assert.ok(defaultName, "default campaign should render on / before a second campaign opens");
@@ -25,6 +63,30 @@ assert.equal(missing.status, 404, "unknown campaign query must return 404");
 
 const created = await form({ operation: "create", name: `Campaign ${marker}`, id, sourceId: "default" });
 assert.ok([302, 303].includes(created.status), `campaign creation failed: ${created.status}`);
+assert.deepEqual(operationalCounts(), copiedRecordsBefore,
+  "creating a campaign must not copy any operational records or logs");
+for (const [table, query] of Object.entries({
+  applications: "SELECT count(*) AS count FROM applications WHERE campaign_id = ?",
+  payments: "SELECT count(*) AS count FROM payments p JOIN applications a "
+    + "ON a.id = p.application_id WHERE a.campaign_id = ?",
+  shipments: "SELECT count(*) AS count FROM shipments s JOIN applications a "
+    + "ON a.id = s.application_id WHERE a.campaign_id = ?",
+  receipts: "SELECT count(*) AS count FROM receipts WHERE campaign_id = ?",
+  receipt_access_tokens: "SELECT count(*) AS count FROM receipt_access_tokens t JOIN receipts r "
+    + "ON r.id = t.receipt_id WHERE r.campaign_id = ?",
+  application_events: "SELECT count(*) AS count FROM application_events e JOIN applications a "
+    + "ON a.id = e.application_id WHERE a.campaign_id = ?",
+  bank_import_rows: "SELECT count(*) AS count FROM bank_import_rows b JOIN applications a "
+    + "ON a.id = b.application_id WHERE a.campaign_id = ?",
+  reminder_log: "SELECT count(*) AS count FROM reminder_log r JOIN applications a "
+    + "ON a.id = r.application_id WHERE a.campaign_id = ?",
+  buyer_applications: "SELECT count(*) AS count FROM buyer_applications b JOIN applications a "
+    + "ON a.id = b.application_id WHERE a.campaign_id = ?",
+})) {
+  assert.equal(sqlite.prepare(query).get(id).count, 0, `new campaign must have no ${table}`);
+}
+assert.equal(sqlite.prepare("SELECT count(*) AS count FROM campaign_limits WHERE campaign_id = ?")
+  .get(id).count, 1, "capacity configuration is copied but its consumed count is not");
 const closed = await fetch(new URL(`/c/${id}`, base));
 assert.equal(closed.status, 200);
 assert.match(await closed.text(), /受付は終了しました/);
@@ -39,7 +101,7 @@ const unknownSubmission = await fetch(new URL("/c/not-a-campaign", base), {
 });
 assert.equal(unknownSubmission.status, 404, "unknown campaign submissions must be rejected");
 
-async function submit(path, label) {
+async function postApplication(path, label) {
   const email = `campaign-${label}-${marker}@example.test`;
   const values = new URLSearchParams({
     name: `Applicant ${label}`, email, message: `Application ${label}`,
@@ -51,18 +113,98 @@ async function submit(path, label) {
     method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: values, redirect: "manual",
   });
-  assert.ok([302, 303].includes(response.status), `application ${label} failed: ${response.status}`);
+  return { email, response };
+}
+async function submit(path, label) {
+  const { email, response } = await postApplication(path, label);
+  assert.ok([302, 303].includes(response.status),
+    `application ${label} failed: ${response.status} ${await response.text()}`);
   return email;
 }
 
-const emailA = await submit("/", "A");
+const emailA = await submit("/c/default", "A");
 
 const duplicate = await form({ operation: "create", name: "duplicate", id, sourceId: "default" });
 assert.equal(duplicate.status, 409, "duplicate campaign IDs must be rejected");
 
+const failedId = `fail-${marker}`;
+const trigger = `campaign_copy_failure_${marker.replaceAll("-", "_")}`;
+sqlite.exec(`CREATE TRIGGER ${trigger} BEFORE INSERT ON bank_transfer_settings
+  WHEN NEW.campaign_id = '${failedId}' BEGIN SELECT RAISE(ABORT, 'test copy failure'); END`);
+try {
+  const failedCreate = await form({ operation: "create", name: "copy failure", id: failedId,
+    sourceId: "default" });
+  assert.equal(failedCreate.status, 500, "a failed settings copy must return an error");
+  assert.equal(sqlite.prepare("SELECT count(*) AS count FROM campaigns WHERE id = ?").get(failedId).count, 0,
+    "a failed settings copy must roll back its campaign row");
+  for (const table of ["form_revisions", "mail_settings", "campaign_limits", "buyer_settings",
+    "shipping_settings", "bank_transfer_settings", "reminder_settings", "receipt_settings"]) {
+    assert.equal(sqlite.prepare(`SELECT count(*) AS count FROM ${table} WHERE campaign_id = ?`)
+      .get(failedId).count, 0, `a failed settings copy must clean ${table}`);
+  }
+} finally {
+  sqlite.exec(`DROP TRIGGER ${trigger}`);
+}
+
 const opened = await form({ operation: "update", name: `Campaign ${marker}`, id, status: "open" });
 assert.ok([302, 303].includes(opened.status));
+const mismatch = await fetch(new URL("/admin/campaigns?c=default", base), {
+  method: "POST", headers, body: new URLSearchParams({ operation: "update", id,
+    name: `Campaign ${marker}`, status: "closed" }), redirect: "manual",
+});
+assert.equal(mismatch.status, 409, "campaign update must reject a query/form ID mismatch");
+assert.equal(sqlite.prepare("SELECT status FROM campaigns WHERE id = ?").get(id).status, "open",
+  "mismatched campaign update must not change the other campaign");
+const campaignAdminPage = await (await fetch(new URL(`/admin/campaigns?c=${id}`, base), { headers })).text();
+assert.match(campaignAdminPage, new RegExp(`action=\\"/admin/campaigns\\?c=${id}\\"`),
+  "each campaign edit form must target its own campaign ID");
+
+sqlite.prepare("UPDATE buyer_settings SET mode = 'required' WHERE campaign_id = ?").run("default");
+assert.match(await (await fetch(new URL("/c/default", base))).text(), /会員登録が必要/);
+assert.doesNotMatch(await (await fetch(new URL(`/c/${id}`, base))).text(), /会員登録が必要/,
+  "source buyer mode changes must not affect the copied campaign");
+const changedSender = { ...JSON.parse(originalShipping.sender), name: `A 専用 ${marker}` };
+sqlite.prepare("UPDATE shipping_settings SET sender = ? WHERE campaign_id = ?")
+  .run(JSON.stringify(changedSender), "default");
+const shippingA = await (await fetch(new URL("/admin/shipping?c=default", base), { headers })).text();
+const shippingB = await (await fetch(new URL(`/admin/shipping?c=${id}`, base), { headers })).text();
+assert.match(shippingA, new RegExp(`A 専用 ${marker}`));
+assert.doesNotMatch(shippingB, new RegExp(`A 専用 ${marker}`),
+  "source shipping sender changes must not affect the copied campaign");
+sqlite.prepare("UPDATE buyer_settings SET mode = ? WHERE campaign_id = ?")
+  .run(originalBuyerMode, "default");
+sqlite.prepare("UPDATE shipping_settings SET sender = ? WHERE campaign_id = ?")
+  .run(originalShipping.sender, "default");
+
+const noPaymentBase = process.env.CAMPAIGNS_NO_PAYMENT_URL;
+if (noPaymentBase) {
+  const noPayment = await fetch(new URL("/admin/campaigns?c=default", noPaymentBase), {
+    method: "POST", headers, body: new URLSearchParams({ operation: "update", id: "default",
+      name: defaultName, status: "open", priceYen: "1200" }), redirect: "manual",
+  });
+  assert.equal(noPayment.status, 400, "price edits must be rejected when payment modules are disabled");
+}
 const emailB = await submit(`/c/${id}`, "B");
+const aCount = sqlite.prepare("SELECT count(*) AS count FROM applications WHERE campaign_id = ?")
+  .get("default").count;
+const bCount = sqlite.prepare("SELECT count(*) AS count FROM applications WHERE campaign_id = ?").get(id).count;
+sqlite.prepare("UPDATE campaign_limits SET capacity = ? WHERE campaign_id = ?").run(aCount, "default");
+sqlite.prepare("UPDATE campaign_limits SET capacity = ? WHERE campaign_id = ?").run(bCount + 1, id);
+const fullA = await postApplication("/c/default", "A-full");
+assert.equal(fullA.response.status, 409, "campaign A must reject an application at its capacity boundary");
+const lastB = await postApplication(`/c/${id}`, "B-last");
+assert.ok([302, 303].includes(lastB.response.status), "campaign B must still accept its own last available slot");
+assert.equal(sqlite.prepare("SELECT status FROM campaigns WHERE id = ?").get("default").status, "open",
+  "campaign A fullness must not close campaign A while its capacity is not met");
+assert.equal(sqlite.prepare("SELECT status FROM campaigns WHERE id = ?").get(id).status, "closed",
+  "campaign B must close when its independent capacity is reached");
+const overB = await postApplication(`/c/${id}`, "B-over");
+assert.equal(overB.response.status, 409, "campaign B must reject submissions after reaching its capacity");
+sqlite.prepare("UPDATE campaign_limits SET capacity = ? WHERE campaign_id = ?")
+  .run(defaultLimit.capacity, "default");
+sqlite.prepare("UPDATE campaign_limits SET capacity = ? WHERE campaign_id = ?")
+  .run(defaultLimit.capacity, id);
+sqlite.prepare("UPDATE campaigns SET status = 'open' WHERE id IN (?, ?)").run("default", id);
 const copiedForm = await fetch(new URL(`/c/${id}`, base));
 assert.equal(copiedForm.status, 200);
 const copiedFormText = await copiedForm.text();
