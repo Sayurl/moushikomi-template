@@ -24,16 +24,21 @@ if (!existsSync(join(root, "app/dist/ssr/setup-guard.js"))) {
   process.exit(0);
 }
 const persist = mkdtempSync(join(tmpdir(), "setup-guard-"));
-const port = 8790 + Math.floor(Math.random() * 100);
-const base = `http://127.0.0.1:${port}`;
+// 状態ごとに別のポートを使う。前の状態の wrangler dev が止まりきる前に、次の状態のテストが前のサーバーへ
+// つながると、前の状態の応答を見てしまう（CI で起きた）
+let port = 8790 + Math.floor(Math.random() * 100);
+let base = "";
 const testSecret = randomBytes(32).toString("hex");
 const LEAKS = ["BETTER_AUTH_SECRET", "ADMIN_KEY", "secret", "migration", "d1_migrations", "no such table", "秘密値", "表が"];
 
 async function withServer(vars, fn) {
+  port += 1;
+  base = `http://127.0.0.1:${port}`;
   const args = ["wrangler", "dev", "--local", "--port", String(port), "--ip", "127.0.0.1",
     "--persist-to", persist, "--show-interactive-dev-session=false"];
   for (const [k, v] of Object.entries(vars)) args.push("--var", `${k}:${v}`);
-  const child = spawn("npx", args, { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+  // detached でプロセスグループを分け、後始末でグループごと止める（npx だけを止めると wrangler・workerd が残る）
+  const child = spawn("npx", args, { cwd: root, stdio: ["ignore", "pipe", "pipe"], detached: true });
   let log = "";
   child.stdout.on("data", (d) => { log += d; });
   child.stderr.on("data", (d) => { log += d; });
@@ -50,8 +55,10 @@ async function withServer(vars, fn) {
     // すでに終了している子プロセスでは exit がもう来ないので、待たない（待つと top-level await が解決せず exit 13 になる）
     if (child.exitCode === null && child.signalCode === null) {
       const exited = new Promise((r) => child.once("exit", r));
-      child.kill("SIGTERM");
+      try { process.kill(-child.pid, "SIGTERM"); } catch { child.kill("SIGTERM"); }
       await exited;
+    } else {
+      try { process.kill(-child.pid, "SIGTERM"); } catch { /* すでに止まっている */ }
     }
   }
 }

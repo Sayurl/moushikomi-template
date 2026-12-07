@@ -139,6 +139,7 @@
   - テスト：ビルドの出力が無ければ skip する。wrangler dev が途中で終了したら、ログを付けてすぐ失敗する。後始末は、終了済みなら待たない
   - CI：Build のあとに「Setup guard」の段を足し、このテストをビルドの出力に対して走らせる
 - ローカルで CI と同じ順（npm ci → void prepare → tsc → scripts/test-*.mjs → npm run build → setup guard）を新しい clone で通した
+- 1回目の修正（859c57c）のあと、CI の Setup guard の段で「2 /admin は 403 のはず（実際 500）」。状態1（秘密値なし、/admin は 500）の wrangler dev が止まりきる前に、同じポートで状態2のテストがつながっていた（npx だけを止め、wrangler・workerd が残っていた。CI のほうが速いので表に出た）。状態ごとに別のポートにし、プロセスグループごと止めるように直した
 
 ### 次はどこからか（順序と着手条件）
 
