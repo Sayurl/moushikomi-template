@@ -128,6 +128,18 @@
 - **気になる点**：`/admin` が「管理画面の保護が設定されていません」の画面になる。`ADMIN_KEY` は登録されているので、合鍵が32文字未満で「無効な合鍵」と判定されている可能性が高い（未確認。エージェントは合鍵の値を見ていない）。BLOCKERS.md の3に、オーナーの確認手順を書いた
   - 店主にとっては「セットアップをやり直して」という文言では直し方が分からない。ただ、この画面は誰でも開けるので「合鍵が短い」と書くと設定の様子を外に漏らす。直すなら README の手順に「32文字以上」を強調する側で対処する（README には既に書いてある）
 
+### CI の失敗（d0c0304 から）の切り分けと修正（2026-12-07）
+
+- 失敗していた段：Tests の `scripts/test-setup-guard.mjs`（d0c0304 で追加）。Actions のログは約60秒後に「Detected unsettled top-level await」で exit code 13。型検査（tsc）は通っている。ローカルの新しい clone で、ビルド前に実行して同じ exit 13 を再現した
+- 原因は2つ重なっていた
+  1. CI は Tests の段を Build より前に走らせるが、このテストは `wrangler dev` でビルドの出力（`app/dist/ssr/setup-guard.js`）を起動する。ビルド前なので wrangler dev がすぐ終了し、起動待ちが約60秒で失敗する
+  2. 失敗後の後始末が、すでに終了した子プロセスの `exit` を待ち続けた（`exit` はもう来ない）。その Promise が解決しないまま処理が無くなり、Node が「未解決の top-level await」として exit 13 で終了した（テストの失敗の内容が出ない形の失敗）
+- 26d0013 の失敗は別件（`@auth-schema` の型が見つからない。7cd631e で解決済み）
+- 直したこと
+  - テスト：ビルドの出力が無ければ skip する。wrangler dev が途中で終了したら、ログを付けてすぐ失敗する。後始末は、終了済みなら待たない
+  - CI：Build のあとに「Setup guard」の段を足し、このテストをビルドの出力に対して走らせる
+- ローカルで CI と同じ順（npm ci → void prepare → tsc → scripts/test-*.mjs → npm run build → setup guard）を新しい clone で通した
+
 ### 次はどこからか（順序と着手条件）
 
 1. Stripe のテストモードでの確認：鍵が用意されたら（BLOCKERS.md の5）

@@ -9,7 +9,7 @@
 //
 // 使い方: npm run build && node scripts/test-setup-guard.mjs
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,6 +17,12 @@ import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+// wrangler dev はビルドの出力（wrangler.jsonc の main）を起動する。ビルド前（CI の Tests の段など）は飛ばす。
+// CI ではビルドのあとの段でこのテストを走らせる（.github/workflows/ci.yml）
+if (!existsSync(join(root, "app/dist/ssr/setup-guard.js"))) {
+  console.log("skip: ビルドの出力が無いので setup guard のテストを飛ばします（npm run build のあとに実行する）");
+  process.exit(0);
+}
 const persist = mkdtempSync(join(tmpdir(), "setup-guard-"));
 const port = 8790 + Math.floor(Math.random() * 100);
 const base = `http://127.0.0.1:${port}`;
@@ -34,14 +40,19 @@ async function withServer(vars, fn) {
   try {
     for (let i = 0; ; i++) {
       try { await fetch(`${base}/__health-probe`); break; } catch {
+        if (child.exitCode !== null) throw new Error(`wrangler dev が終了した（${child.exitCode}）:\n${log}`);
         if (i > 120) throw new Error(`wrangler dev が起動しない:\n${log}`);
         await new Promise((r) => setTimeout(r, 500));
       }
     }
     await fn(() => log);
   } finally {
-    child.kill("SIGTERM");
-    await new Promise((r) => child.once("exit", r));
+    // すでに終了している子プロセスでは exit がもう来ないので、待たない（待つと top-level await が解決せず exit 13 になる）
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = new Promise((r) => child.once("exit", r));
+      child.kill("SIGTERM");
+      await exited;
+    }
   }
 }
 

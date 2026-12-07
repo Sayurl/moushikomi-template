@@ -26,3 +26,5 @@ jobs:
           done
       - name: Build
         run: npm run build
+      - name: Setup guard（ビルド出力を wrangler dev で起動して確認）
+        run: node scripts/test-setup-guard.mjs
