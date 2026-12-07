@@ -68,10 +68,39 @@
 - push 後の CI が型検査で失敗（`@auth-schema` が見つからない。Void の型生成 `.void/` がリポジトリに無いため）。CI に `npx void prepare` の段を足して直し（`7cd631e`）、CI は成功
 - Deploy ボタン経路：GitHub 接続は済んでいた。今の版で `BETTER_AUTH_SECRET` の欄が出ることを確認。秘密値2つが必須の入力で、そこで止めた（何も作っていない）。詳細と続きの手順は BLOCKERS.md の3
 
+### Deploy ボタン経路：オーナーの実デプロイの確認と、説明の訂正（2026-12-07）
+
+**以前の報告の訂正**：2026-12-06 と 2026-12-07 朝に「`ADMIN_KEY`（と `BETTER_AUTH_SECRET`）の入力欄を確認した」と書いたのは、ボタンの URL が転送する `dash.cloudflare.com/<アカウント>/workers-and-pages/create/deploy-to-workers?repository=…` の「Set up your application」の画面。欄は D1 の欄の下にあり、画面内のパネルをスクロールしないと見えない。空のまま Deploy を押すと「このフィールドを入力してください」で止まった。ただしこれは**エージェントが開いたその画面での観測で、実際のデプロイまで通した結果ではない**。オーナーが README のリンクから実際にデプロイした流れでは秘密値は求められず、下のとおり秘密値なしでデプロイされた。どちらの画面の挙動が一般の利用者に出るのかは確かめられていない（推測：ボタンを押したのが元のリポジトリの持ち主なので、写しを作らず元のリポジトリにつないだ流れになった可能性。未確認）
+
+オーナーのデプロイで作られたもの（`cf` CLI と、ダッシュボードのビルドの記録を読み取りで確認）
+
+- Worker：`moushikomi-template`（https://moushikomi-template.sayurl-xxvi.workers.dev 、作成 2026-12-07 01:03 UTC）
+- D1：`moushikomi`（`146523c4-a5af-4a93-a331-287190b88346`、作成 01:04 UTC）。`wrangler deploy` が名前で自動的に作った（ビルドの記録に「Creating new D1 Database "moushikomi"」）。ID はリポジトリに書き戻されていない（元のリポジトリにコミットは増えていない）
+- 写しのリポジトリ：**作られていない**。Workers Builds は元のリポジトリ `Sayurl/moushikomi-template` の `master` につながっている。**以後、master への push のたびにこの Worker がビルドされる**（01:06 のビルドは `5b286ee` の push で走った）
+- ビルドの設定：Build command `npm run build`、**Deploy command `npx wrangler deploy`**（`npm run deploy` ではない）、Node は `.node-version` どおり 24.22.3
+- 秘密値：Worker のシークレットは0件
+- D1 の表：0（マイグレーションが走っていない。Deploy command が `npx wrangler deploy` のため）
+- 公開 URL：`/`・`/c/default`・`/admin`・`/admin/login`・`/api/auth/get-session` がすべて 500
+
+秘密値が無いときの挙動（同じ版をローカルの `wrangler dev` で、本番と同じビルドから再現）
+
+- `BETTER_AUTH_SECRET` 無し：すべての URL が 500（「Missing Better Auth secret」）。Better Auth が毎リクエストで初期化されるため、公開フォームも開かない。管理画面も開かない
+- `BETTER_AUTH_SECRET` あり・マイグレーション無し：公開側 500（表が無い）、管理画面 403
+- `BETTER_AUTH_SECRET` あり・マイグレーション適用・`ADMIN_KEY` 無し：公開フォームは 200。管理画面は 403「管理画面の保護が設定されていません」（閉じたまま）。ログイン API は 401（ユーザーがいないため）。最初の owner を作るには合鍵で管理画面に入る必要があるので、`ADMIN_KEY` が無いと運用を始められない
+- どの場合も、**管理画面が合鍵なしで開いてしまうことはない**
+
+直したこと：README と `.dev.vars.example` を実態に合わせた。秘密値は「求められないことがある」とし、デプロイのあとダッシュボードで設定する手順（シークレット2つ、Deploy command を `npm run deploy` に、ビルドのやり直し）を書いた。wrangler の `vars` に宣言する案は採らない（`vars` は平文で、Cloudflare の文書も秘密値に使わないよう書いている）
+
+確かめられなかったこと（検証用の Worker への秘密値の設定は、エージェントのコマンドが権限の確認で止められた）
+
+- Workers Builds の中で `npm run deploy` の `wrangler d1 migrations apply DB --remote` が、`database_id` の無い設定で名前から D1 を引けるか
+- 秘密値を入れたあとの本番での `/` と管理画面の動作
+
 ### 次はどこからか（順序と着手条件）
 
 1. Stripe のテストモードでの確認：鍵が用意されたら（BLOCKERS.md の5）
-2. Deploy ボタン経路の本番検証：最新版を push 済み、GitHub 接続済み。続きはオーナーによる秘密値2つの入力と Deploy（BLOCKERS.md の3）
+2. Deploy ボタン経路の本番検証：オーナーのデプロイで Worker `moushikomi-template` と D1 `moushikomi` ができた。続きはオーナーによる秘密値2つの設定と Deploy command の変更（BLOCKERS.md の3）
+   - 余地：秘密値や表が無いときに 500 ではなく「設定が済んでいません」の案内を出す（未着手）
 3. 抽選モジュール（8）：設計のみ。法的な確認が済むまで実装しない
 
 ### 未実装のまま残したもの（7-4）

@@ -26,7 +26,17 @@ Google フォームの代わりに使える、申込・受付の仕組みです�
 
   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Sayurl/moushikomi-template)
 
-  ボタンが D1 データベースを用意し、`npm run build` → `npm run deploy` が走ります。GitHub（または GitLab）との接続を求められ、あなたのアカウントにこのリポジトリの写しが作られます。管理画面の合鍵（`ADMIN_KEY`）とログインの署名用の秘密値（`BETTER_AUTH_SECRET`）の入力を求められるので、どちらも32文字以上のランダムな文字列をパスワード管理アプリで作って保存してください。管理画面は `https://<公開アドレス>/admin?key=<合鍵>` で開きます
+  ボタンを押すと GitHub（または GitLab）との接続を求められ、ビルド（`npm run build`）とデプロイが走ります。D1 データベースは名前（`moushikomi`）で自動的に作られます。
+
+  **デプロイのあと、次の3つをダッシュボードで設定するまで、店舗は動きません**（秘密値が無いあいだは、公開フォームも管理画面もエラーになり、管理画面が合鍵なしで開いてしまうことはありません）。デプロイの画面で秘密値の入力を求められる場合と、求められずにそのままデプロイされる場合があります。入力を求められたときは同じ値を入れれば、手順1は済んでいます。
+
+  1. Workers & Pages → 作られた Worker → 設定（Settings）→ 変数とシークレット（Variables and Secrets）で、種類を「シークレット（Secret）」にして次の2つを追加する。どちらも32文字以上のランダムな文字列を、パスワード管理アプリで作って保存しておく
+     - `ADMIN_KEY`：管理画面の合鍵
+     - `BETTER_AUTH_SECRET`：内部ユーザーのログインの署名用
+  2. 同じ設定画面のビルド（Build）で、デプロイコマンド（Deploy command）が `npm run deploy` になっているか確かめ、`npx wrangler deploy` なら `npm run deploy` に直す（`npm run deploy` はデプロイのあとにデータベースの表を作ります。`npx wrangler deploy` のままだと表が作られず、フォームがエラーになります）
+  3. デプロイ（Deployments）の一覧から、最新のビルドをやり直す（Retry build）
+
+  管理画面は `https://<公開アドレス>/admin?key=<合鍵>` で開きます。
 - **リポジトリ + CLI**：開発者向け。`npm run compose -- --out instances/<名前> --preset event ...` で構成を組み、そのフォルダで `void deploy` します
 
 ## 構成（開発者・エージェント向け）

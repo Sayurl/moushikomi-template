@@ -8,21 +8,14 @@
 
 確定済みの設計は「正はクラウド側、ローカルは使い捨て」。これに合わせ、状態を店舗自身の D1（`_instance_state`）に預け、管理画面のリンクで取り戻す形にした。公開中の店舗で、預ける・取り戻すの両方を確かめた。詳細は REPORT.md。
 
-## 3. Deploy ボタン経路の本番検証：秘密値2つの入力（オーナー）で止めた（2026-12-07）
+## 3. Deploy ボタン経路の本番検証：オーナーの設定待ち（2026-12-07）
 
-- 副経路。本命はウィザード経路（BRIEF2 の前提5）で、そちらは本番で検証済み
-- 2026-12-07 に最新の master を push した（`7cd631e`。経緯は REPORT.md）。ボタンは今の版を読む
-- ボタンの URL（`https://deploy.workers.cloudflare.com/?url=https://github.com/Sayurl/moushikomi-template`）で確認できたこと
-  - GitHub 接続は済んでいた（「Connected accounts」に Sayurl）。オーナーの認可の段は不要になった
-  - 「Create private Git repository」は**既定でオフ**（写しが public になる）。オンにして進めた
-  - D1：「新規（new）」の D1 を用意する欄、名前の初期値 `moushikomi`。`wrangler.jsonc` の説明文も表示
-  - Build / Deploy command の初期値は `npm run build` / `npm run deploy`
-  - `ADMIN_KEY` と `BETTER_AUTH_SECRET` の入力欄が両方出る（今の版で確認）。どちらも**必須**（空では Deploy が止まる）
-- **落とし穴**：Git アカウントを選んだあと、D1 の欄が「新規」から**同じ名前の既存の D1（`moushikomi`）に切り替わった**。アカウントに `moushikomi` という D1 が既にあるため。そのまま進むと既存の D1 につながる。検証では「+ Create new」に戻し、名前を `moushikomi-deploytest-db` にした。README の説明に足すかは要検討（店主のアカウントでは同名の D1 が無ければ起きない）
-- **止めた理由**：Deploy には `ADMIN_KEY`（管理画面の合鍵）と `BETTER_AUTH_SECRET` の入力が必須。秘密値をクラウドの画面に入れるのはエージェントでは行わない約束のため、ここはオーナー本人の操作
-- 閉じるのに要るもの
-  1. （オーナー）ボタンの画面で次を入れて Deploy を押す：Git アカウント Sayurl、private にチェック、Project name `moushikomi-deploytest`、D1 は「+ Create new」で `moushikomi-deploytest-db`（**既存の `moushikomi` や `moushikomi-l6tjrb-db` を選ばない**）、`ADMIN_KEY` は32文字以上のランダムな文字列、`BETTER_AUTH_SECRET` もランダムな文字列
-  2. （エージェント）その後の確認：D1 の ID の書き戻し（写しのリポジトリの `wrangler.jsonc`）、Workers Builds が `.node-version` を読むか、マイグレーションの適用、公開 URL の `/`・`/admin` の応答。公開中の店舗（`moushikomi-l6tjrb`）には触れない
+- オーナーが README のリンクからデプロイし、Worker `moushikomi-template` と D1 `moushikomi` ができた。秘密値なし、Deploy command は `npx wrangler deploy`、表なしで、公開 URL はすべて 500。詳細と以前の報告の訂正は REPORT.md「Deploy ボタン経路：オーナーの実デプロイの確認と、説明の訂正」
+- README の新しい手順（デプロイ後にダッシュボードで設定する）を、この Worker で通して確かめるには、次がオーナーの操作
+  1. Worker `moushikomi-template` → Settings → Variables and Secrets で、Secret として `ADMIN_KEY` と `BETTER_AUTH_SECRET` を追加（エージェントのコマンドでの設定は権限の確認で止められた）
+  2. Settings → Build の Deploy command を `npm run deploy` に変更し、Deployments から Retry build
+- そのあとエージェントが確かめること：ビルドの記録でマイグレーションが通ったか、D1 の表、`/`・`/admin`（合鍵なし 403・合鍵あり 200）
+- 決めること（オーナー）：この Worker が元のリポジトリの master につながったままでよいか（push のたびにビルドされる）。検証が済んだら接続を外すか Worker と D1 を消すか
 
 ## 4. 任意機能の本番確認に使うアカウント内の資産
 
