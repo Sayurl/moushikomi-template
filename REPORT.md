@@ -164,7 +164,7 @@
 - **Workers Builds の接続を外した（API で実施）**
   - `npx cf builds workers delete <Worker のタグ>`（API：`DELETE /accounts/{account}/builds/workers/{worker_tag}`。ビルドの設定とトリガーを消し、未完了のビルドを取り消す。Worker は消えない）。先に `--dry-run` で要求の中身を確かめてから実行し、応答は `ok`
   - 実行後：Worker `moushikomi-template` と D1 `moushikomi` は残っている。公開 URL の `/` は 200（最後のデプロイ 02:16 UTC の版のまま）
-  - このコミットの push でビルドが走らないこと（Worker の `deployed_on` が変わらないこと）を確かめる → 下の追記
+  - 確認：接続を外したあとに `8348287` を push し、90 秒後も Worker の `deployed_on` は 02:16:49 UTC のまま（push でビルドが走らなくなった）
   - ダッシュボードの操作は要らなかった
 - **Stripe と確認メールの実送信**：開発用のアカウントの作成で止まっている。作成に使う開発用のメールアドレスが無く、アカウントの作成（パスワード・確認コード）は人の操作になる。今のブラウザとメールはオーナーのもので、それで作ると訂正の1に反する。BLOCKERS.md の4に、要るものと閉じる条件を書いた
   - 検証用の Worker を置く開発用の Cloudflare アカウントも無い（`cf` の認可先はオーナーのアカウント）。開発環境の設計は「別で考える」とのことなので、これも BLOCKERS.md の4に並べた
