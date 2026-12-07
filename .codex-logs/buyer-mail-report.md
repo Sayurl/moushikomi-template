@@ -54,3 +54,12 @@
 | `node --check`（両方の結合テスト）と `git diff --check` | 0 |
 
 5212番ポートは別のIPv6側開発サーバーも使用中だったため、今回の結合テストは組み直した構成のIPv4側 `127.0.0.1:5212` に接続しました。既存サーバーには変更を加えていません。
+
+## 列挙対策の追補
+
+- 未確認買い手のログイン前に資格情報を検証し、正しいパスワードの場合だけ `EMAIL_NOT_VERIFIED` を返します。誤ったパスワードは Better Auth の通常検証に進み、未登録アドレスと同じ `401 INVALID_EMAIL_OR_PASSWORD` になります。内部ユーザーはこの判定から除外されます。
+- `scripts/test-buyer-mail.mjs` に3条件の status/code 比較を追加しました。assert 呼び出し箇所は計78件です。
+- `scripts/test-buyer-mail.mjs`：終了コード 0（受信箱・D1・サーバーログ検査を含む、5215のローカル開発サーバー）。
+- `nix shell nixpkgs#nodejs_24 -c sh -c 'cd app && npx void prepare && npx tsc --noEmit -p .'`：終了コード 0。
+- `nix shell nixpkgs#nodejs_24 -c npm run build`：終了コード 0。
+- `git diff --check`：終了コード 0。

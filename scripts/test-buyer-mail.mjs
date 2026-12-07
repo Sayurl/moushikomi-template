@@ -193,7 +193,18 @@ assert.equal(
 const beforeVerify = await jar.request("/api/auth/sign-in/email", "POST", {
   email, password: initialPassword,
 });
-assert.notEqual(beforeVerify.response.status, 200, "未確認のアカウントではログインできないこと");
+assert.equal(beforeVerify.response.status, 403);
+assert.equal(beforeVerify.body.code, "EMAIL_NOT_VERIFIED");
+const wrongPassword = await new CookieJar().request("/api/auth/sign-in/email", "POST", {
+  email, password: "WrongBuyerPass987!",
+});
+const unknownAccount = await new CookieJar().request("/api/auth/sign-in/email", "POST", {
+  email: `unregistered-${marker}@example.test`, password: "WrongBuyerPass987!",
+});
+assert.equal(wrongPassword.response.status, unknownAccount.response.status);
+assert.equal(wrongPassword.body.code, unknownAccount.body.code);
+assert.equal(wrongPassword.response.status, 401);
+assert.equal(wrongPassword.body.code, "INVALID_EMAIL_OR_PASSWORD");
 
 const verificationMessage = await latestMail(email, "メールアドレスの確認");
 const verificationURL = extractURL(verificationMessage, "verify-email");
@@ -231,7 +242,7 @@ assert.equal((await replayJar.request("/api/auth/get-session")).body, null);
 const priorHostMail = new Set(await inboxContents());
 const forgedHostRequest = await jar.request("/api/auth/sign-in/magic-link", "POST", {
   email, callbackURL: "/account/magic-link", errorCallbackURL: "/account/magic-link",
-}, { Host: "127.0.0.1:5212" });
+}, { Host: `127.0.0.1:${new URL(base).port}` });
 assert.equal(forgedHostRequest.response.status, 200, forgedHostRequest.text);
 const forgedHostMessage = await newMail(email, "メールでログイン", priorHostMail);
 const forgedHostLink = extractURL(forgedHostMessage, "magic-link/verify");

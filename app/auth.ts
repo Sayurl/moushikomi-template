@@ -187,11 +187,27 @@ const requireBuyerEmailVerification = {
     before: [{
       matcher: (context: { path?: string }) => context.path === "/sign-in/email",
       handler: createAuthMiddleware(async (context) => {
-        const body = context.body as { email?: unknown };
-        if (typeof body.email !== "string") return;
-        const result = await context.context.internalAdapter.findUserByEmail(body.email);
-        const user = result?.user as { role?: string; emailVerified?: boolean } | undefined;
-        if (user?.role === "buyer" && !user.emailVerified) {
+        const body = context.body as { email?: unknown; password?: unknown };
+        if (typeof body.email !== "string" || typeof body.password !== "string") return;
+        const result = await context.context.internalAdapter.findUserByEmail(
+          body.email,
+          { includeAccounts: true },
+        );
+        const user = result?.user as {
+          id: string; role?: string; emailVerified?: boolean;
+        } | undefined;
+        if (user?.role !== "buyer" || user.emailVerified) return;
+        const credential = result?.accounts.find((account) => (
+          account.providerId === "credential"
+          && account.accountId === user.id
+          && account.password
+        ));
+        if (!credential?.password) return;
+        const passwordIsValid = await context.context.password.verify({
+          hash: credential.password,
+          password: body.password,
+        });
+        if (passwordIsValid) {
           throw APIError.from("FORBIDDEN", BASE_ERROR_CODES.EMAIL_NOT_VERIFIED);
         }
       }),
