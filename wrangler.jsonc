@@ -5,12 +5,14 @@
 // - app/ は Void が担う範囲（アプリのビルド、スキーマからの SQL 生成、ローカル開発）。Void がビルド時に
 //   書き出す app/dist/ssr/wrangler.json はデプロイには使わず、scripts/check-wrangler.mjs が
 //   このファイルとの食い違いをビルドの最後に検出する
+// - 入口は Void の出力（index.js）を包む setup-guard.js。秘密値やマイグレーションが済んでいないとき、
+//   公開側の / と /c/[id] だけ「準備中」の案内を出す（元は deploy/setup-guard.js、ビルドで写す）
 //
 // 詳細と理由は CONTRIBUTION_NOTES.md。
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "moushikomi-template",
-  "main": "app/dist/ssr/index.js",
+  "main": "app/dist/ssr/setup-guard.js",
   "compatibility_date": "2026-03-24",
   "compatibility_flags": ["nodejs_compat"],
   // Void のビルド出力はバンドル済みの ES モジュール群。wrangler では再バンドルしない

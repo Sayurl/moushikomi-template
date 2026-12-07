@@ -51,7 +51,13 @@ for (const key of ["compatibility_date", "no_bundle", "rules"]) {
 const flags = (c) => [...(c.compatibility_flags ?? [])].sort();
 if (!same(flags(pkg), flags(built))) problems.push(`compatibility_flags: wrangler.jsonc=${JSON.stringify(flags(pkg))} / Void=${JSON.stringify(flags(built))}`);
 
-if (!pkg.main?.endsWith(`/${built.main}`)) problems.push(`main: wrangler.jsonc=${pkg.main} が Void の出力 ${built.main} を指していない`);
+// 入口は Void の出力を包む setup-guard.js（scripts/build-setup-guard.mjs が同じフォルダに書き出す）
+const builtDir = "app/dist/ssr";
+if (pkg.main !== `${builtDir}/setup-guard.js`) problems.push(`main: wrangler.jsonc=${pkg.main} が ${builtDir}/setup-guard.js を指していない`);
+else {
+  const guard = readFileSync(join(root, pkg.main), "utf8");
+  if (!guard.includes(`from "./${built.main}"`)) problems.push(`main: setup-guard.js が Void の出力 ${built.main} を包んでいない`);
+}
 
 for (const key of ["binding", "not_found_handling"]) {
   if (pkg.assets?.[key] !== built.assets?.[key]) problems.push(`assets.${key}: wrangler.jsonc=${pkg.assets?.[key]} / Void=${built.assets?.[key]}`);

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "cd app && vite",
-    "build": "cd app && vite build && cd .. && node scripts/check-wrangler.mjs",
+    "build": "cd app && vite build && cd .. && node scripts/build-setup-guard.mjs && node scripts/check-wrangler.mjs",
     "deploy": "wrangler deploy && wrangler d1 migrations apply DB --remote",
     "preview": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev",
     "db:generate": "cd app && void db generate",

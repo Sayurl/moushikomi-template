@@ -96,11 +96,29 @@
 - Workers Builds の中で `npm run deploy` の `wrangler d1 migrations apply DB --remote` が、`database_id` の無い設定で名前から D1 を引けるか
 - 秘密値を入れたあとの本番での `/` と管理画面の動作
 
+### 設定が済んでいないときの案内（Deploy ボタン経路、2026-12-07）
+
+- 対象：公開側の `/` と `/c/[id]` だけ。設定が済んでいなければ、空白の 500 の代わりに「準備中です」の案内（503、`no-store`、`noindex`）を出す
+  - 申込者向け：時間をおいて開き直す
+  - ページを立てた人向け：README の「Deploy to Cloudflare ボタン」の手順を最後まで済ませる（リンク）
+  - どの秘密値が無いのか、表が無いのかは、画面にもログにも出さない
+- 「済んでいる」の判定：`BETTER_AUTH_SECRET` が空でない（値は読まない）、かつ D1 の `d1_migrations` に同梱のマイグレーションがすべて記録されている。一度済めば以後は判定しない。`ADMIN_KEY` の有無は問わない
+- 仕組み：Void の認証の初期化は、こちらのミドルウェアより前に走り、秘密値が無いと例外になる。そこで、Void の出力（`app/dist/ssr/index.js`）を包む入口 `deploy/setup-guard.js` を作り、`wrangler.jsonc` の `main` をそれに替えた。`npm run build` が `scripts/build-setup-guard.mjs` で `app/dist/ssr/setup-guard.js` に写し、マイグレーションのファイル名を埋め込む。`scripts/check-wrangler.mjs` は、入口が Void の出力を包んでいることを検査する
+  - ウィザード（Void）経路はこの入口を使わない（秘密値もマイグレーションも Void が公開時に用意する）。挙動は変わらない
+  - 管理画面・API・その他のルートは素通し。管理画面の挙動は変えていない
+- ローカルの `wrangler dev`（本番と同じビルド・`wrangler.jsonc`）で3状態を確かめた（`scripts/test-setup-guard.mjs`。秘密値はその場限りの値、Cloudflare には書き込まない）
+  1. `BETTER_AUTH_SECRET` 無し：`/`・`/c/default`・`/c/<未知>` は 503 の案内（HEAD も 503）。`/admin` は 500 のまま（開かない）、`/admin?key=…` も開かない
+  2. 秘密値あり・表なし：`/`・`/c/default` は 503 の案内。`/admin` は 403
+  3. 秘密値と表あり・`ADMIN_KEY` 無し：`/` と `/c/default` は 200、未知の id は 404、`/admin` は 403（合鍵つきでも 403）
+  - どの状態でも、案内に秘密値の名前や原因の語が出ないこと、ガードがログに書かないことを検査した
+- 公開中の店舗とオーナーの Worker には触れていない。push していないので、オーナーの Worker はまだ前の版（push するとこの版でビルドされる）
+- 既存のテスト（admin-guard、status-flow、carriers、mail、campaigns.unit）と `npm run build` は通った
+
 ### 次はどこからか（順序と着手条件）
 
 1. Stripe のテストモードでの確認：鍵が用意されたら（BLOCKERS.md の5）
 2. Deploy ボタン経路の本番検証：オーナーのデプロイで Worker `moushikomi-template` と D1 `moushikomi` ができた。続きはオーナーによる秘密値2つの設定と Deploy command の変更（BLOCKERS.md の3）
-   - 余地：秘密値や表が無いときに 500 ではなく「設定が済んでいません」の案内を出す（未着手）
+   - 秘密値や表が無いときの公開側の案内は実装済み（下の「設定が済んでいないときの案内」）。本番の Worker での確認は、オーナーの設定とあわせて
 3. 抽選モジュール（8）：設計のみ。法的な確認が済むまで実装しない
 
 ### 未実装のまま残したもの（7-4）

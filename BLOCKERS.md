@@ -14,6 +14,7 @@
 - README の新しい手順（デプロイ後にダッシュボードで設定する）を、この Worker で通して確かめるには、次がオーナーの操作
   1. Worker `moushikomi-template` → Settings → Variables and Secrets で、Secret として `ADMIN_KEY` と `BETTER_AUTH_SECRET` を追加（エージェントのコマンドでの設定は権限の確認で止められた）
   2. Settings → Build の Deploy command を `npm run deploy` に変更し、Deployments から Retry build
+- 秘密値や表が無いあいだ、公開側は「準備中です」の案内を出すようにした（ローカルで確認、未 push。REPORT.md「設定が済んでいないときの案内」）。push すればオーナーの Worker でも、設定前に案内が出ることを確かめられる（push の判断はオーナー）
 - そのあとエージェントが確かめること：ビルドの記録でマイグレーションが通ったか、D1 の表、`/`・`/admin`（合鍵なし 403・合鍵あり 200）
 - 決めること（オーナー）：この Worker が元のリポジトリの master につながったままでよいか（push のたびにビルドされる）。検証が済んだら接続を外すか Worker と D1 を消すか
 
