@@ -30,3 +30,27 @@
 
 - `scripts/test-buyer-mail.mjs` はログ内容の個人情報検査用に `BUYER_MAIL_TEST_LOG_FILE` を受け付けます。今回のローカル統合テストではこの変数を指定していないため、ログファイル検査は未実施です。
 - 受信箱はローカル Void の開発用受信箱を使用しました。外部メール配信サービスへの実送信は行っていません。
+
+## レビュー指摘への追補
+
+- メール確認前の買い手はセッションを作らず、確認メールを開いてから `sign-in/email` を行うように `scripts/test-buyers.mjs` を修正しました。role 注入拒否など既存の検査は維持しています。
+- `requireEmailVerification` の全体適用を外し、buyers 構成で買い手だけを未確認ログイン拒否にしました。内部 staff が `emailVerified = 0` でも、パスワードで2FAチャレンジへ進み、TOTP の後にログインできる結合ケースを追加しました。
+- 確認トークンの期限切れ・再使用は、`callbackURL` に `error` を付けて案内画面へ戻します。Magic Link 発行後に2FAが有効化された場合は、検証時に保存済みトークンを消費して拒否し、2FAログインの案内へ戻します。
+- Better Auth の `advanced.backgroundTasks.handler` と Cloudflare `waitUntil` を設定し、確認メール、再設定メール、Magic Link の送信を応答から切り離しました。確認メール再送エンドポイントも送信処理を待ちません。
+- 結合テストに偽 Host、メール provider `none`（元の値へ復元）、D1 `mail_log` の宛先・リンクトークン不在を追加しました。Magic Link 有効期限は `900` 秒の定数を単体 assert しています。`BUYER_MAIL_TEST_LOG_FILE` を指定したログ検査も成功しました。
+
+### 再テスト結果
+
+テストコード内の assert 呼び出し箇所は `test-buyer-mail.mjs` が73件、`test-buyers.mjs` が38件です。各コマンドの終了コード：
+
+| コマンド | 結果 |
+| --- | ---: |
+| `tools/compose.mjs` による構成生成（buyers、confirm-mail を含む） | 0 |
+| `scripts/test-buyer-mail.mjs`（ローカル受信箱、D1 API、ログファイル指定） | 0 |
+| `scripts/test-buyers.mjs`（確認メールを開いてからログイン） | 0 |
+| `nix shell nixpkgs#nodejs_24 -c npm run build` | 0 |
+| `nix shell nixpkgs#nodejs_24 -c sh -c 'cd app && npx void prepare && npx tsc --noEmit -p .'` | 0 |
+| `nix shell nixpkgs#nodejs_24 -c node scripts/test-mail.mjs` | 0 |
+| `node --check`（両方の結合テスト）と `git diff --check` | 0 |
+
+5212番ポートは別のIPv6側開発サーバーも使用中だったため、今回の結合テストは組み直した構成のIPv4側 `127.0.0.1:5212` に接続しました。既存サーバーには変更を加えていません。

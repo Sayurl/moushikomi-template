@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
 import {
+  BUYER_MAGIC_LINK_EXPIRES_IN,
   buyerAuthMail,
   canonicalAuthURL,
   eligibleForBuyerMagicLink,
@@ -20,12 +21,14 @@ assert.match(mail.text, /心当たりが無ければこのメールは無視し�
 assert.equal(eligibleForBuyerMagicLink("buyer", false), true);
 assert.equal(eligibleForBuyerMagicLink("buyer", true), false);
 assert.equal(eligibleForBuyerMagicLink("staff", false), false);
+assert.equal(BUYER_MAGIC_LINK_EXPIRES_IN, 900);
 
 const base = process.env.BUYER_MAIL_TEST_URL ?? "http://127.0.0.1:5212";
 const inboxAPI = process.env.BUYER_MAIL_TEST_INBOX_API;
 const inboxURL = process.env.BUYER_MAIL_TEST_INBOX_URL;
 const adminKey = process.env.BUYER_MAIL_TEST_ADMIN_KEY;
 const inboxTokenFile = process.env.BUYER_MAIL_TEST_INBOX_TOKEN_FILE;
+const publicOrigin = new URL(process.env.BUYER_PUBLIC_URL ?? base).origin;
 if (!inboxAPI && !inboxURL) {
   console.log(
     "skip: BUYER_MAIL_TEST_INBOX_API または BUYER_MAIL_TEST_INBOX_URL が無いため、"
@@ -37,10 +40,28 @@ const inboxToken = inboxURL
   ? (await import("node:fs/promises")).readFile(inboxTokenFile, "utf8").then((value) => value.trim())
   : Promise.resolve("");
 
+async function d1Query(sql, params = []) {
+  const response = await fetch(new URL(
+    "/cdn-cgi/local/explorer/api/d1/database/local/raw",
+    base,
+  ), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sql, params }),
+  });
+  assert.equal(response.status, 200, `開発用 D1 API: ${response.status}`);
+  const result = await response.json();
+  const query = result.result?.[0]?.results;
+  assert.ok(query, "開発用 D1 API が結果を返すこと");
+  return query.rows.map((row) => Object.fromEntries(
+    query.columns.map((column, index) => [column, row[index]]),
+  ));
+}
+
 class CookieJar {
   cookies = new Map();
-  async request(path, method = "GET", body) {
-    const headers = { Origin: base };
+  async request(path, method = "GET", body, extraHeaders = {}) {
+    const headers = { Origin: base, ...extraHeaders };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     if (this.cookies.size) {
       headers.Cookie = [...this.cookies].map(([key, value]) => `${key}=${value}`).join("; ");
@@ -67,6 +88,7 @@ class CookieJar {
 
 const marker = randomBytes(6).toString("hex");
 const email = `buyer-${marker}@example.test`;
+const sensitiveEmails = [email];
 const initialPassword = "BuyerMailPass123!";
 const changedPassword = "BuyerMailPass456!";
 
@@ -116,6 +138,19 @@ async function mailCount(address, subject) {
   )).length;
 }
 
+async function newMail(address, subject, priorMessages) {
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) {
+    const messages = await inboxContents();
+    const match = messages.find((content) => (
+      !priorMessages.has(content) && content.includes(address) && content.includes(subject)
+    ));
+    if (match) return match;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  assert.fail(`新しいメールを受信できませんでした（件名: ${subject}）`);
+}
+
 function totp(secret) {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   const bits = [...secret].map((character) => alphabet.indexOf(character).toString(2).padStart(5, "0")).join("");
@@ -134,9 +169,14 @@ function extractURL(message, path) {
   return candidate.replaceAll("&amp;", "&");
 }
 
+function localLinkURL(value) {
+  const link = new URL(value);
+  return new URL(`${link.pathname}${link.search}`, base);
+}
+
 const jar = new CookieJar();
 const signup = await jar.request("/api/auth/sign-up/email", "POST", {
-  name: "buyer-mail-test", email, password: initialPassword,
+  name: "buyer-mail-test", email, password: initialPassword, callbackURL: "/account/verified",
 });
 assert.equal(signup.response.status, 200, signup.text);
 const resend = await jar.request("/api/auth/send-verification-email", "POST", {
@@ -157,10 +197,14 @@ assert.notEqual(beforeVerify.response.status, 200, "未確認のアカウント�
 
 const verificationMessage = await latestMail(email, "メールアドレスの確認");
 const verificationURL = extractURL(verificationMessage, "verify-email");
-const verified = await fetch(verificationURL, { redirect: "manual" });
+const sensitiveTokens = [new URL(verificationURL).searchParams.get("token")];
+const verified = await fetch(localLinkURL(verificationURL), { redirect: "manual" });
 assert.ok([302, 303].includes(verified.status), `確認リンク: ${verified.status}`);
-const reusedVerification = await fetch(verificationURL, { redirect: "manual" });
-assert.ok([302, 303, 400, 401].includes(reusedVerification.status));
+const reusedVerification = await fetch(localLinkURL(verificationURL), { redirect: "manual" });
+assert.ok([302, 303].includes(reusedVerification.status));
+const verificationError = new URL(reusedVerification.headers.get("location"), base);
+assert.equal(verificationError.pathname, "/account/verified");
+assert.ok(verificationError.searchParams.has("error"));
 
 const signedIn = await jar.request("/api/auth/sign-in/email", "POST", {
   email, password: initialPassword,
@@ -176,6 +220,7 @@ assert.equal(magicRequest.response.status, 200, magicRequest.text);
 assert.equal(magicRequest.body.status, true);
 const magicMessage = await latestMail(email, "メールでログイン");
 const magicURL = extractURL(magicMessage, "magic-link/verify");
+sensitiveTokens.push(new URL(magicURL).searchParams.get("token"));
 const magicJar = new CookieJar();
 await magicJar.request(`${new URL(magicURL).pathname}${new URL(magicURL).search}`);
 assert.ok((await magicJar.request("/api/auth/get-session")).body?.user);
@@ -183,15 +228,49 @@ const replayJar = new CookieJar();
 await replayJar.request(`${new URL(magicURL).pathname}${new URL(magicURL).search}`);
 assert.equal((await replayJar.request("/api/auth/get-session")).body, null);
 
+const priorHostMail = new Set(await inboxContents());
+const forgedHostRequest = await jar.request("/api/auth/sign-in/magic-link", "POST", {
+  email, callbackURL: "/account/magic-link", errorCallbackURL: "/account/magic-link",
+}, { Host: "127.0.0.1:5212" });
+assert.equal(forgedHostRequest.response.status, 200, forgedHostRequest.text);
+const forgedHostMessage = await newMail(email, "メールでログイン", priorHostMail);
+const forgedHostLink = extractURL(forgedHostMessage, "magic-link/verify");
+assert.equal(new URL(forgedHostLink).origin, publicOrigin);
+sensitiveTokens.push(new URL(forgedHostLink).searchParams.get("token"));
+
+const priorNoMail = (await d1Query(
+  "SELECT provider FROM mail_settings WHERE campaign_id = ?",
+  ["default"],
+))[0];
+assert.ok(priorNoMail?.provider);
+try {
+  await d1Query("UPDATE mail_settings SET provider = 'none' WHERE campaign_id = ?", ["default"]);
+  const noMail = await new CookieJar().request("/api/auth/sign-up/email", "POST", {
+    name: "buyer-no-mail", email: `no-mail-${marker}@example.test`, password: initialPassword,
+  });
+  sensitiveEmails.push(`no-mail-${marker}@example.test`);
+  assert.equal(noMail.response.status, 403);
+  assert.equal(
+    noMail.body.message,
+    "この店舗ではメールが設定されていないため、アカウントの新規登録はできません",
+  );
+} finally {
+  await d1Query(
+    "UPDATE mail_settings SET provider = ? WHERE campaign_id = ?",
+    [priorNoMail.provider, "default"],
+  );
+}
+
 await jar.request("/api/auth/request-password-reset", "POST", {
   email, redirectTo: "/account/reset-password",
 });
 const resetMessage = await latestMail(email, "パスワードの再設定");
 const resetURL = extractURL(resetMessage, "reset-password");
-const resetResponse = await fetch(resetURL, { redirect: "manual" });
+const resetResponse = await fetch(localLinkURL(resetURL), { redirect: "manual" });
 const resetTarget = new URL(resetResponse.headers.get("location"), base);
 const token = resetTarget.searchParams.get("token");
 assert.ok(token, "再設定画面に token が渡されること");
+sensitiveTokens.push(token);
 const reset = await jar.request("/api/auth/reset-password", "POST", {
   token, newPassword: changedPassword,
 });
@@ -207,6 +286,15 @@ const newLogin = await newJar.request("/api/auth/sign-in/email", "POST", {
 });
 assert.equal(newLogin.response.status, 200, newLogin.text);
 
+const priorMfaMail = new Set(await inboxContents());
+const oldMagicRequest = await newJar.request("/api/auth/sign-in/magic-link", "POST", {
+  email, callbackURL: "/account/magic-link", errorCallbackURL: "/account/magic-link",
+});
+assert.equal(oldMagicRequest.response.status, 200, oldMagicRequest.text);
+const oldMagicMessage = await newMail(email, "メールでログイン", priorMfaMail);
+const oldMagicURL = extractURL(oldMagicMessage, "magic-link/verify");
+sensitiveTokens.push(new URL(oldMagicURL).searchParams.get("token"));
+
 const enableTwoFactor = await newJar.request("/api/auth/two-factor/enable", "POST", {
   password: changedPassword, method: "totp", issuer: "buyer-mail-test",
 });
@@ -218,6 +306,14 @@ const confirmTwoFactor = await newJar.request("/api/auth/two-factor/verify-totp"
 });
 assert.equal(confirmTwoFactor.response.status, 200, confirmTwoFactor.text);
 assert.equal((await newJar.request("/api/auth/get-session")).body.user.twoFactorEnabled, true);
+const rejectedOldMagic = await new CookieJar().request(
+  `${new URL(oldMagicURL).pathname}${new URL(oldMagicURL).search}`,
+);
+assert.ok([302, 303].includes(rejectedOldMagic.response.status));
+const oldMagicError = new URL(rejectedOldMagic.response.headers.get("location"), base);
+assert.equal(oldMagicError.pathname, "/account/magic-link");
+assert.equal(oldMagicError.searchParams.get("error"), "TWO_FACTOR_REQUIRED");
+assert.equal((await new CookieJar().request("/api/auth/get-session")).body, null);
 const magicCount = await mailCount(email, "メールでログイン");
 const twoFactorMagic = await newJar.request("/api/auth/sign-in/magic-link", "POST", { email });
 const unknownMagic = await new CookieJar().request("/api/auth/sign-in/magic-link", "POST", {
@@ -242,6 +338,7 @@ for (const [path, body] of [
 
 if (adminKey) {
   const internalEmail = `staff-${marker}@example.test`;
+  sensitiveEmails.push(internalEmail);
   const created = await fetch(new URL("/admin/staff", base), {
     method: "POST",
     headers: { Authorization: `Bearer ${adminKey}`, "Content-Type": "application/json" },
@@ -250,6 +347,34 @@ if (adminKey) {
     }),
   });
   assert.equal(created.status, 200, "内部ユーザーを作成できること");
+  const createdStaff = await created.json();
+  const internalJar = new CookieJar();
+  const internalLogin = await internalJar.request("/api/auth/sign-in/email", "POST", {
+    email: internalEmail, password: createdStaff.temporaryPassword,
+  });
+  assert.equal(internalLogin.response.status, 200, internalLogin.text);
+  const internal2FA = await internalJar.request("/api/auth/two-factor/enable", "POST", {
+    password: createdStaff.temporaryPassword, method: "totp", issuer: "buyer-mail-test-internal",
+  });
+  assert.equal(internal2FA.response.status, 200, internal2FA.text);
+  const internalSecret = new URL(internal2FA.body.totpURI).searchParams.get("secret");
+  assert.ok(internalSecret);
+  const internalConfirm = await internalJar.request("/api/auth/two-factor/verify-totp", "POST", {
+    code: totp(internalSecret),
+  });
+  assert.equal(internalConfirm.response.status, 200, internalConfirm.text);
+  await internalJar.request("/api/auth/sign-out", "POST", {});
+  await d1Query("UPDATE user SET emailVerified = 0 WHERE email = ?", [internalEmail]);
+  const internalChallenge = await internalJar.request("/api/auth/sign-in/email", "POST", {
+    email: internalEmail, password: createdStaff.temporaryPassword,
+  });
+  assert.equal(internalChallenge.response.status, 200, internalChallenge.text);
+  assert.equal(internalChallenge.body.twoFactorRedirect, true);
+  const internalVerified = await internalJar.request("/api/auth/two-factor/verify-totp", "POST", {
+    code: totp(internalSecret),
+  });
+  assert.equal(internalVerified.response.status, 200, internalVerified.text);
+  assert.ok((await internalJar.request("/api/auth/get-session")).body?.user);
   const internalMagic = await new CookieJar().request("/api/auth/sign-in/magic-link", "POST", {
     email: internalEmail,
   });
@@ -275,8 +400,21 @@ const logFile = process.env.BUYER_MAIL_TEST_LOG_FILE;
 if (logFile) {
   const { readFile } = await import("node:fs/promises");
   const logs = await readFile(logFile, "utf8");
-  assert.doesNotMatch(logs, new RegExp(email, "i"));
-  assert.doesNotMatch(logs, new RegExp(token, "i"));
+  for (const address of sensitiveEmails) {
+    assert.equal(logs.toLowerCase().includes(address.toLowerCase()), false);
+  }
+  for (const tokenValue of sensitiveTokens.filter(Boolean)) {
+    assert.equal(logs.includes(tokenValue), false);
+  }
+}
+
+const mailLogRows = await d1Query("SELECT * FROM mail_log");
+const mailLogText = JSON.stringify(mailLogRows).toLowerCase();
+for (const address of sensitiveEmails) {
+  assert.equal(mailLogText.includes(address.toLowerCase()), false);
+}
+for (const tokenValue of sensitiveTokens.filter(Boolean)) {
+  assert.equal(mailLogText.includes(tokenValue.toLowerCase()), false);
 }
 
 console.log("buyer mail verification, magic-link, reset, and enumeration checks passed");

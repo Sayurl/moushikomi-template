@@ -1,4 +1,5 @@
 import { defineAuth } from "void/auth";
+import { BASE_ERROR_CODES } from "@better-auth/core/error";
 import { admin, magicLink, twoFactor } from "better-auth/plugins";
 import { createAccessControl } from "better-auth/plugins/access";
 import { modules } from "./src/composition.generated";
@@ -13,6 +14,7 @@ import { mailSettings, campaigns } from "./src/modules/core/schema";
 import { MAIL_PROVIDERS, sendMail, type MailProviderId } from "./src/mail";
 import {
   buyerAuthMail,
+  BUYER_MAGIC_LINK_EXPIRES_IN,
   canonicalAuthURL,
   consumeVerificationToken,
   eligibleForBuyerMagicLink,
@@ -132,15 +134,17 @@ const consumeBuyerVerificationToken = {
           : null;
         if (!token) return;
         const encodedPayload = token.split(".")[1];
-        if (!encodedPayload) return;
+        const callbackURL = new URL(context.request?.url ?? "http://localhost").searchParams
+          .get("callbackURL");
+        if (!encodedPayload) {
+          return redirectWithAuthError(context, callbackURL, "INVALID_TOKEN");
+        }
         let payload: { userId?: unknown };
         try {
           const decoded = atob(encodedPayload.replaceAll("-", "+").replaceAll("_", "/"));
           payload = JSON.parse(decoded) as { userId?: unknown };
         } catch {
-          throw new APIError("UNAUTHORIZED", {
-            message: "確認リンクの期限切れ、または使用済みです。",
-          });
+          return redirectWithAuthError(context, callbackURL, "INVALID_TOKEN");
         }
         if (typeof payload.userId === "string") {
           const adapter = context.context.internalAdapter as {
@@ -150,14 +154,117 @@ const consumeBuyerVerificationToken = {
           if (user && user.role !== "buyer") return;
         }
         if (!await consumeVerificationToken(token)) {
-          throw new APIError("UNAUTHORIZED", {
-            message: "確認リンクの期限切れ、または使用済みです。",
-          });
+          return redirectWithAuthError(context, callbackURL, "INVALID_TOKEN");
         }
       }),
     }],
   },
 };
+
+function redirectWithAuthError(
+  context: {
+    context: { baseURL: string };
+    redirect(url: string): unknown;
+  },
+  callbackURL: string | null,
+  code: string,
+): never {
+  if (!callbackURL) {
+    throw new APIError("UNAUTHORIZED", { message: "認証リンクを使用できません。" });
+  }
+  const baseURL = new URL(context.context.baseURL);
+  const target = new URL(callbackURL, baseURL);
+  if (target.origin !== baseURL.origin) {
+    throw new APIError("UNAUTHORIZED", { message: "認証リンクを使用できません。" });
+  }
+  target.searchParams.set("error", code);
+  throw context.redirect(target.toString());
+}
+
+const requireBuyerEmailVerification = {
+  id: "require-buyer-email-verification",
+  hooks: {
+    before: [{
+      matcher: (context: { path?: string }) => context.path === "/sign-in/email",
+      handler: createAuthMiddleware(async (context) => {
+        const body = context.body as { email?: unknown };
+        if (typeof body.email !== "string") return;
+        const result = await context.context.internalAdapter.findUserByEmail(body.email);
+        const user = result?.user as { role?: string; emailVerified?: boolean } | undefined;
+        if (user?.role === "buyer" && !user.emailVerified) {
+          throw APIError.from("FORBIDDEN", BASE_ERROR_CODES.EMAIL_NOT_VERIFIED);
+        }
+      }),
+    }],
+  },
+};
+
+const blockMagicLinkForTwoFactor = {
+  id: "block-magic-link-for-two-factor",
+  hooks: {
+    before: [{
+      matcher: (context: { path?: string }) => context.path === "/magic-link/verify",
+      handler: createAuthMiddleware(async (context) => {
+        const url = new URL(context.request?.url ?? "http://localhost");
+        const token = url.searchParams.get("token");
+        if (!token) return;
+        const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+        const hash = btoa(String.fromCharCode(...new Uint8Array(digest)))
+          .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+        const identifier = `magic-link:${hash}`;
+        const adapter = context.context.internalAdapter as {
+          findVerificationValue(id: string): Promise<{ value: string } | null>;
+          consumeVerificationValue(id: string): Promise<{ value: string } | null>;
+          findUserByEmail(email: string): Promise<{ user?: {
+            role?: string; twoFactorEnabled?: boolean;
+          } } | null>;
+        };
+        const record = await adapter.findVerificationValue(identifier);
+        if (!record) return;
+        let email: unknown;
+        try {
+          const payload = JSON.parse(record.value) as { email?: unknown };
+          email = payload.email;
+        } catch {
+          return;
+        }
+        if (typeof email !== "string") return;
+        const found = await adapter.findUserByEmail(email);
+        if (found?.user?.role !== "buyer" || !found.user.twoFactorEnabled) return;
+        await adapter.consumeVerificationValue(identifier);
+        return redirectWithAuthError(
+          context,
+          url.searchParams.get("errorCallbackURL") ?? url.searchParams.get("callbackURL"),
+          "TWO_FACTOR_REQUIRED",
+        );
+      }),
+    }],
+  },
+};
+
+function scheduleBuyerMail(
+  email: string,
+  purpose: BuyerMailPurpose,
+  url: string,
+  expires: string,
+): Promise<void> {
+  return deferUntilResponse(sendBuyerMail(email, purpose, url, expires).catch(() => undefined));
+}
+
+let workerWaitUntil: ((promise: Promise<unknown>) => void) | undefined;
+const workerWaitUntilPromise = import("cloudflare:workers")
+  .then((workers) => workers.waitUntil)
+  .catch(() => undefined);
+void workerWaitUntilPromise.then((handler) => { workerWaitUntil = handler; });
+
+async function deferUntilResponse(promise: Promise<unknown>): Promise<void> {
+  const handler = workerWaitUntil ?? await workerWaitUntilPromise;
+  if (handler) {
+    handler(promise);
+    return;
+  }
+  await promise;
+}
 
 const normalizeBuyerAuthTiming = {
   id: "normalize-buyer-auth-timing",
@@ -209,17 +316,31 @@ function redact(value: unknown): unknown {
 export default defineAuth(({ defaults }) => ({
   ...defaults,
   logger: { disabled: true },
+  advanced: {
+    ...defaults.advanced,
+    backgroundTasks: {
+      handler: (promise) => {
+        if (workerWaitUntil) workerWaitUntil(promise);
+        else {
+          void workerWaitUntilPromise.then((handler) => {
+            if (handler) handler(promise);
+            else promise.catch(() => undefined);
+          });
+        }
+      },
+    },
+  },
   emailAndPassword: {
     ...defaults.emailAndPassword,
     enabled: defaults.emailAndPassword?.enabled ?? true,
-    requireEmailVerification: true,
+    requireEmailVerification: false,
     autoSignIn: false,
     resetPasswordTokenExpiresIn: 3600,
     revokeSessionsOnPasswordReset: true,
     sendResetPassword: async ({ user, url }) => {
       const buyer = user as typeof user & { role?: string };
       if (buyer.role !== "buyer") return;
-      return sendBuyerMail(buyer.email, "buyer-reset", url, "1時間").catch(() => undefined);
+      return scheduleBuyerMail(buyer.email, "buyer-reset", url, "1時間");
     },
   },
   emailVerification: {
@@ -233,7 +354,7 @@ export default defineAuth(({ defaults }) => ({
       const allowed = await reserveVerificationSend(buyer.email).catch(() => false);
       if (!allowed) return;
       await recordVerificationToken(token);
-      return sendBuyerMail(buyer.email, "buyer-verify", url, "24時間").catch(() => undefined);
+      return scheduleBuyerMail(buyer.email, "buyer-verify", url, "24時間");
     },
   },
   user: {
@@ -246,6 +367,9 @@ export default defineAuth(({ defaults }) => ({
   plugins: [
     ...(defaults.plugins ?? []),
     consumeBuyerVerificationToken,
+    ...(modules.some((module) => module.manifest.id === "buyers")
+      ? [requireBuyerEmailVerification, blockMagicLinkForTwoFactor]
+      : []),
     normalizeBuyerAuthTiming,
     ...(modules.some((module) => module.manifest.id === "buyers") ? [] : [disablePublicSignup]),
     ...(modules.some((module) => module.manifest.id === "buyers") ? [forceBuyerSignup] : []),
@@ -263,14 +387,14 @@ export default defineAuth(({ defaults }) => ({
     }),
     twoFactor({ issuer: "申込管理", skipVerificationOnEnable: false }),
     ...(modules.some((module) => module.manifest.id === "buyers") ? [magicLink({
-      expiresIn: 900,
+      expiresIn: BUYER_MAGIC_LINK_EXPIRES_IN,
       disableSignUp: true,
       storeToken: "hashed",
       sendMagicLink: async ({ email, url }, ctx) => {
         const result = await ctx?.context.internalAdapter.findUserByEmail(email);
         const user = result?.user as { role?: string; twoFactorEnabled?: boolean } | undefined;
         if (!user || !eligibleForBuyerMagicLink(user.role, user.twoFactorEnabled)) return;
-        await sendBuyerMail(email, "buyer-magic-link", url, "15分").catch(() => undefined);
+        await scheduleBuyerMail(email, "buyer-magic-link", url, "15分");
       },
     })] : []),
   ],

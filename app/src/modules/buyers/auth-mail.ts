@@ -1,6 +1,7 @@
 import { db, sql } from "void/db";
 
 export type BuyerMailPurpose = "buyer-verify" | "buyer-magic-link" | "buyer-reset";
+export const BUYER_MAGIC_LINK_EXPIRES_IN = 900;
 
 export function eligibleForBuyerMagicLink(
   role: string | undefined,
