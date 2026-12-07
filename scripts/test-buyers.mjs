@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 
 const base = process.env.BUYERS_TEST_URL ?? "http://127.0.0.1:5206";
 const adminKey = process.env.BUYERS_TEST_ADMIN_KEY;
+const inboxAPI = process.env.BUYERS_TEST_INBOX_API ?? process.env.BUYER_MAIL_TEST_INBOX_API;
+const inboxURL = process.env.BUYERS_TEST_INBOX_URL ?? process.env.BUYER_MAIL_TEST_INBOX_URL;
+const inboxTokenFile = process.env.BUYERS_TEST_INBOX_TOKEN_FILE
+  ?? process.env.BUYER_MAIL_TEST_INBOX_TOKEN_FILE;
 if (!adminKey) {
   console.log(
     "skip: BUYERS_TEST_ADMIN_KEY が無いので buyers の結合テストを飛ばします（"
@@ -34,6 +38,47 @@ class CookieJar {
   }
 }
 
+const inboxToken = inboxURL
+  ? (await import("node:fs/promises")).readFile(inboxTokenFile, "utf8").then((value) => value.trim())
+  : Promise.resolve("");
+
+async function inboxContents() {
+  if (inboxURL) {
+    const token = await inboxToken;
+    const listURL = new URL(inboxURL);
+    listURL.searchParams.set("token", token);
+    const list = await fetch(listURL).then((response) => response.text());
+    const links = [...list.matchAll(/href="([^"]+)"/g)]
+      .map((match) => match[1])
+      .filter((href) => /\/__void\/inbox\/[^/?]+\?/.test(href));
+    return Promise.all(links.map((href) => {
+      const detailURL = new URL(href, listURL);
+      detailURL.searchParams.set("token", token);
+      return fetch(detailURL).then((response) => response.text());
+    }));
+  }
+  const list = await fetch(inboxAPI).then((response) => response.json());
+  return Promise.all((list.messages ?? []).map(async (item) => {
+    const id = item.ID ?? item.Id ?? item.id;
+    const detail = await fetch(new URL(`/api/v1/message/${id}`, inboxAPI)).then((response) => response.json());
+    return JSON.stringify(detail);
+  }));
+}
+
+async function findVerificationLink(email) {
+  assert.ok(inboxAPI || inboxURL, "buyers テストにはローカル受信箱の URL が必要です");
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) {
+    const message = (await inboxContents()).find((item) => (
+      item.includes(email) && item.includes("メールアドレスの確認")
+    ));
+    const url = message?.match(/https?:[^\s"<>]+/g)?.find((item) => item.includes("verify-email"));
+    if (url) return url.replaceAll("&amp;", "&");
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  assert.fail("確認メールを受信できませんでした");
+}
+
 function assertNoSecrets(text) {
   assert.doesNotMatch(text, /"(?:password|hash|secret|token|backupCodes)"\s*:/i);
 }
@@ -41,13 +86,25 @@ function assertNoSecrets(text) {
 const marker = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 async function register(suffix) {
   const jar = new CookieJar();
+  const email = `buyer-${suffix}-${marker}@example.test`;
   const result = await jar.request("/api/auth/sign-up/email", "POST", {
-    name: `buyer-${suffix}`, email: `buyer-${suffix}-${marker}@example.test`, password: "BuyerPass123!",
+    name: `buyer-${suffix}`, email, password: "BuyerPass123!",
     role: "owner", banned: true, banReason: "spoofed",
   });
   assert.equal(result.response.status, 200, `signup: ${result.response.status} ${result.text}`);
   assertNoSecrets(result.text);
   assert.equal(typeof result.body.user?.createdAt, "string", "createdAt should remain a date string");
+  assert.equal((await jar.request("/api/auth/get-session")).body, null);
+  const verificationURL = await findVerificationLink(email);
+  const link = new URL(verificationURL);
+  const verified = await fetch(new URL(`${link.pathname}${link.search}`, base), {
+    redirect: "manual",
+  });
+  assert.ok([302, 303].includes(verified.status), `verification: ${verified.status}`);
+  const login = await jar.request("/api/auth/sign-in/email", "POST", {
+    email, password: "BuyerPass123!",
+  });
+  assert.equal(login.response.status, 200, `login: ${login.response.status} ${login.text}`);
   const session = await jar.request("/api/auth/get-session");
   assert.equal(session.body.user?.role, "buyer");
   assert.equal(session.body.user?.banned, false);
