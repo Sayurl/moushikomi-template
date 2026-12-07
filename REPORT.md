@@ -62,10 +62,16 @@
 - GitHub 接続（オーナーの GitHub への Cloudflare アプリの認可と、写しのリポジトリの作成）が要るところで止めた。詳細と閉じる手順は BLOCKERS.md の3
 - README にボタンを置き、`BETTER_AUTH_SECRET` の入力と GitHub 接続の説明を足した
 
+### push と Deploy ボタン経路の続き（2026-12-07）
+
+- オーナーの決定で、エージェントが master を push した。HTTPS は認証が通らず（`could not read Username`）、SSH（`git@github.com:Sayurl/moushikomi-template.git`。remote はすでに SSH になっていた）で通った。`021a900..26d0013`
+- push 後の CI が型検査で失敗（`@auth-schema` が見つからない。Void の型生成 `.void/` がリポジトリに無いため）。CI に `npx void prepare` の段を足して直し（`7cd631e`）、CI は成功
+- Deploy ボタン経路：GitHub 接続は済んでいた。今の版で `BETTER_AUTH_SECRET` の欄が出ることを確認。秘密値2つが必須の入力で、そこで止めた（何も作っていない）。詳細と続きの手順は BLOCKERS.md の3
+
 ### 次はどこからか（順序と着手条件）
 
 1. Stripe のテストモードでの確認：鍵が用意されたら（BLOCKERS.md の5）
-2. Deploy ボタン経路の本番検証：デプロイ直前の画面まで確認済み。続きはオーナーの GitHub 接続の認可と、最新版の push 待ち（BLOCKERS.md の3）
+2. Deploy ボタン経路の本番検証：最新版を push 済み、GitHub 接続済み。続きはオーナーによる秘密値2つの入力と Deploy（BLOCKERS.md の3）
 3. 抽選モジュール（8）：設計のみ。法的な確認が済むまで実装しない
 
 ### 未実装のまま残したもの（7-4）

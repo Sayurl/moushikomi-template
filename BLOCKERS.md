@@ -8,22 +8,21 @@
 
 確定済みの設計は「正はクラウド側、ローカルは使い捨て」。これに合わせ、状態を店舗自身の D1（`_instance_state`）に預け、管理画面のリンクで取り戻す形にした。公開中の店舗で、預ける・取り戻すの両方を確かめた。詳細は REPORT.md。
 
-## 3. Deploy ボタン経路の本番検証：途中まで確認。GitHub 接続（オーナーの認可）で止めた（2026-12-06）
+## 3. Deploy ボタン経路の本番検証：秘密値2つの入力（オーナー）で止めた（2026-12-07）
 
 - 副経路。本命はウィザード経路（BRIEF2 の前提5）で、そちらは本番で検証済み
-- ボタンの URL（`https://deploy.workers.cloudflare.com/?url=https://github.com/Sayurl/moushikomi-template`）を、ログイン済みのダッシュボードで開き、**デプロイの直前の画面まで**確かめた（何も作っていない）
-- 確認できたこと（公開中のリポジトリ `origin/master` = `021a900` に対して）
-  - D1：`database_id` の無い `d1_databases` から「新規（new）」の D1 を用意する欄が出て、名前の初期値は `moushikomi`。`wrangler.jsonc` の説明文（「申込データを保存するデータベース…」）も表示された
-  - Build command に `npm run build`、Deploy command に `npm run deploy` が初期値で入る（Preview command は `npx wrangler preview`、Preview builds は既定で有効）
-  - `ADMIN_KEY` の入力欄が出る
-- 確認できなかったこと
-  - **D1 の ID の書き戻し、Workers Builds が `.node-version`（24.22）を読むか**：実際にデプロイしないと分からない
-  - **`BETTER_AUTH_SECRET` の入力欄**：出なかった。ボタンは公開中のリポジトリを読むが、公開中の版は 5a の統合（`BETTER_AUTH_SECRET` を `.dev.vars.example` に足した）より前で、ローカルの master より27コミット古い。push しない約束なので、今の版での確認はできない
-- **止めた理由**：先へ進むには「New GitHub connection」で、Cloudflare の GitHub アプリをオーナーの GitHub に入れる認可が要る。さらにボタンはオーナーの GitHub に新しいリポジトリ（写し）を作る。どちらもオーナー本人の認可・アカウントへの追加なので、エージェントでは進めない
-- 閉じるのに要るもの（オーナー）
-  1. 最新の master を公開リポジトリへ push する（`BETTER_AUTH_SECRET` の欄と今の `compatibility_flags` を確かめるため）
-  2. ボタンの画面で GitHub 接続を認可する（写しを private にするかもオーナーが決める）。その後の入力（Worker 名は検証用の新しい名前、D1 は新規、秘密値2つ）とデプロイ、ID の書き戻し・Node の版・公開 URL の確認はエージェントで進められる
-- README にボタンを置いた（ローカルの master。公開は push のとき）
+- 2026-12-07 に最新の master を push した（`7cd631e`。経緯は REPORT.md）。ボタンは今の版を読む
+- ボタンの URL（`https://deploy.workers.cloudflare.com/?url=https://github.com/Sayurl/moushikomi-template`）で確認できたこと
+  - GitHub 接続は済んでいた（「Connected accounts」に Sayurl）。オーナーの認可の段は不要になった
+  - 「Create private Git repository」は**既定でオフ**（写しが public になる）。オンにして進めた
+  - D1：「新規（new）」の D1 を用意する欄、名前の初期値 `moushikomi`。`wrangler.jsonc` の説明文も表示
+  - Build / Deploy command の初期値は `npm run build` / `npm run deploy`
+  - `ADMIN_KEY` と `BETTER_AUTH_SECRET` の入力欄が両方出る（今の版で確認）。どちらも**必須**（空では Deploy が止まる）
+- **落とし穴**：Git アカウントを選んだあと、D1 の欄が「新規」から**同じ名前の既存の D1（`moushikomi`）に切り替わった**。アカウントに `moushikomi` という D1 が既にあるため。そのまま進むと既存の D1 につながる。検証では「+ Create new」に戻し、名前を `moushikomi-deploytest-db` にした。README の説明に足すかは要検討（店主のアカウントでは同名の D1 が無ければ起きない）
+- **止めた理由**：Deploy には `ADMIN_KEY`（管理画面の合鍵）と `BETTER_AUTH_SECRET` の入力が必須。秘密値をクラウドの画面に入れるのはエージェントでは行わない約束のため、ここはオーナー本人の操作
+- 閉じるのに要るもの
+  1. （オーナー）ボタンの画面で次を入れて Deploy を押す：Git アカウント Sayurl、private にチェック、Project name `moushikomi-deploytest`、D1 は「+ Create new」で `moushikomi-deploytest-db`（**既存の `moushikomi` や `moushikomi-l6tjrb-db` を選ばない**）、`ADMIN_KEY` は32文字以上のランダムな文字列、`BETTER_AUTH_SECRET` もランダムな文字列
+  2. （エージェント）その後の確認：D1 の ID の書き戻し（写しのリポジトリの `wrangler.jsonc`）、Workers Builds が `.node-version` を読むか、マイグレーションの適用、公開 URL の `/`・`/admin` の応答。公開中の店舗（`moushikomi-l6tjrb`）には触れない
 
 ## 4. 任意機能の本番確認に使うアカウント内の資産
 
