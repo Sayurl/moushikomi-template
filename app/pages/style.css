@@ -309,6 +309,8 @@ h1 {
 .staff-page {
   display: grid;
   gap: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .staff-page h2,
@@ -341,7 +343,8 @@ h1 {
 }
 
 .staff-form button,
-.secondary-button {
+.secondary-button,
+.staff-page button {
   min-height: 44px;
   padding: 8px 14px;
   border: 0;
@@ -351,6 +354,21 @@ h1 {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+}
+
+.account-links {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.account-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
 }
 
 .staff-form .secondary-button,

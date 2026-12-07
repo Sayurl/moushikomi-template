@@ -15,6 +15,16 @@ export const manifest: ModuleManifest = {
     required: true,
     defaultValue: "guest",
   }],
+  env: [{
+    key: "BUYER_PUBLIC_URL",
+    help: "買い手認証メールのリンク先に使う店舗の公開 URL（例：https://example.workers.dev）",
+    secret: false,
+    wizard: {
+      label: "店舗の公開 URL",
+      help: "Host ヘッダーではなく、この URL をメールリンクに使います。",
+      required: true,
+    },
+  }],
   seed: (inputs, quote) => [
     `INSERT INTO buyer_settings (campaign_id, mode) VALUES ('default', ${quote(inputs.buyerMode || "guest")});`,
   ],
