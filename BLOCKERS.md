@@ -8,15 +8,14 @@
 
 確定済みの設計は「正はクラウド側、ローカルは使い捨て」。これに合わせ、状態を店舗自身の D1（`_instance_state`）に預け、管理画面のリンクで取り戻す形にした。公開中の店舗で、預ける・取り戻すの両方を確かめた。詳細は REPORT.md。
 
-## 3. Deploy ボタン経路の本番検証：オーナーの設定待ち（2026-12-07）
+## 3. Deploy ボタン経路の本番検証：合鍵での管理画面の確認だけが残り（2026-12-07）
 
-- オーナーが README のリンクからデプロイし、Worker `moushikomi-template` と D1 `moushikomi` ができた。秘密値なし、Deploy command は `npx wrangler deploy`、表なしで、公開 URL はすべて 500。詳細と以前の報告の訂正は REPORT.md「Deploy ボタン経路：オーナーの実デプロイの確認と、説明の訂正」
-- README の新しい手順（デプロイ後にダッシュボードで設定する）を、この Worker で通して確かめるには、次がオーナーの操作
-  1. Worker `moushikomi-template` → Settings → Variables and Secrets で、Secret として `ADMIN_KEY` と `BETTER_AUTH_SECRET` を追加（エージェントのコマンドでの設定は権限の確認で止められた）
-  2. Settings → Build の Deploy command を `npm run deploy` に変更し、Deployments から Retry build
-- 秘密値や表が無いあいだ、公開側は「準備中です」の案内を出すようにした（ローカルで確認、未 push。REPORT.md「設定が済んでいないときの案内」）。push すればオーナーの Worker でも、設定前に案内が出ることを確かめられる（push の判断はオーナー）
-- そのあとエージェントが確かめること：ビルドの記録でマイグレーションが通ったか、D1 の表、`/`・`/admin`（合鍵なし 403・合鍵あり 200）
-- 決めること（オーナー）：この Worker が元のリポジトリの master につながったままでよいか（push のたびにビルドされる）。検証が済んだら接続を外すか Worker と D1 を消すか
+- 済んだこと：オーナーが秘密値2つと Deploy command（`npm run deploy`）を設定して Retry build → マイグレーションの適用（`database_id` 無しでも名前で D1 を引けた）→ `d0c0304` を push → 公開フォーム 200、管理画面は合鍵なしで 403。詳細は REPORT.md「push と、オーナーの Worker での確認」
+- **残り（オーナーの確認）**：`/admin` が「管理画面の保護が設定されていません」の画面になる。`ADMIN_KEY` は登録済みなので、**合鍵が32文字未満**の可能性が高い（エージェントは値を見ていないので未確認）
+  1. 保存した合鍵で `https://moushikomi-template.sayurl-xxvi.workers.dev/admin?key=<合鍵>` を開く
+  2. 同じ「保護が設定されていません」の画面なら、Worker → Settings → Variables and Secrets で `ADMIN_KEY` を32文字以上のランダムな値に置き換える（ビルドのやり直しは不要）
+  3. 申込一覧が開けば、この項目は閉じてよい
+- 決めること（オーナー）：この Worker が元のリポジトリの master につながったままでよいか（push のたびにビルドされる）。検証が済んだら接続を外すか、Worker と D1 を消すか
 
 ## 4. 任意機能の本番確認に使うアカウント内の資産
 
